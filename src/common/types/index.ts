@@ -44,7 +44,7 @@ export type VisualStyle = 'notebooklm' | 'whiteboard' | 'sketch';
 
 export type YoutubePrivacy = 'public' | 'unlisted' | 'private';
 
-export type ApiProvider = 'openai_chat' | 'openai_dalle' | 'openai_tts' | 'openai_stt' | 'elevenlabs' | 'youtube' | 'internal';
+export type ApiProvider = 'openai_chat' | 'openai_dalle' | 'openai_tts' | 'openai_stt' | 'elevenlabs' | 'youtube' | 'internal' | 'modal_gpu';
 
 export interface GeneratedScene {
   scene_order: number;

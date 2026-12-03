@@ -181,6 +181,25 @@ export function priceRender(videoSeconds: number): PriceResult {
   return result((videoSeconds / 60) * envNumber('RENDER_USD_PER_MINUTE', 0.02), false);
 }
 
+// ─── GPU en Modal (escenas 3D) ───────────────────────────────────────────────
+// Por segundo de contenedor: GPU + núcleos de CPU + memoria pedidos (docs/video3d/FASE2.md).
+// Tarifas de `modal billing rates` (2026-12-03): T4 0,00015 (US$0,54/h); núcleo 0,0000131; GiB 0,00000222 USD/s.
+// Se pueden ajustar con MODAL_T4_USD_PER_SECOND, MODAL_CPU_USD_PER_CORE_SECOND, MODAL_MEM_USD_PER_GIB_SECOND.
+
+export const STAGE3D_RENDER_RESOURCES = { gpu: 'T4', cpuCores: 4, memoryGib: 8 } as const;
+
+export function priceModalGpu(
+  containerSeconds: number,
+  cpuCores: number = STAGE3D_RENDER_RESOURCES.cpuCores,
+  memoryGib: number = STAGE3D_RENDER_RESOURCES.memoryGib,
+): PriceResult {
+  const perSecond =
+    envNumber('MODAL_T4_USD_PER_SECOND', 0.00015) +
+    cpuCores * envNumber('MODAL_CPU_USD_PER_CORE_SECOND', 0.0000131) +
+    memoryGib * envNumber('MODAL_MEM_USD_PER_GIB_SECOND', 0.00000222);
+  return result(Math.max(0, containerSeconds) * perSecond, false);
+}
+
 // ─── Recalcular un log existente ─────────────────────────────────────────────
 
 interface RepriceableLog {
@@ -222,6 +241,12 @@ export function repriceUsageLog(log: RepriceableLog): PriceResult | null {
     // elevenlabs: proveedor retirado — sus logs históricos conservan el costo original.
     case 'openai_stt':
       return priceStt(model || 'whisper-1', log.input_units ?? 0);
+    case 'modal_gpu':
+      return priceModalGpu(
+        log.input_units ?? 0,
+        num(meta.cpu_cores) || STAGE3D_RENDER_RESOURCES.cpuCores,
+        num(meta.memory_gib) || STAGE3D_RENDER_RESOURCES.memoryGib,
+      );
     case 'internal':
       if (log.operation !== 'render') return null;
       return priceRender(log.input_units ?? 0);

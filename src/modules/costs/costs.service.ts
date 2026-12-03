@@ -108,6 +108,7 @@ const PROVIDER_CATEGORY: Record<string, keyof CostBreakdown> = {
   openai_stt: 'render',       // Whisper para subtítulos → parte del paso de render
   elevenlabs: 'elevenlabs',   // logs históricos de ElevenLabs (proveedor retirado)
   internal: 'render',
+  modal_gpu: 'render',        // dibujo de escenas 3D en GPU → parte del paso de render
   youtube: 'youtube',
 };
 
