@@ -161,3 +161,26 @@ test('entrada que no es un objeto', () => {
   assert.throws(() => resolveStage3dSpec(null, NARRATION), Stage3dSpecError);
   assert.throws(() => resolveStage3dSpec({ stage: 'classroom', pattern: 'steps', pieces: 'x', beats: [] }, NARRATION), /pieces/);
 });
+
+test('ponerse un objeto (wear): solo equipo, visible y una vez', () => {
+  const narr = 'Llega Ana. Se pone el casco. Luego el chaleco. Listo para trabajar.';
+  const base = () => ({
+    stage: 'office', pattern: 'situation',
+    pieces: [
+      { id: 'ana', kind: 'actor', spot: 'door' },
+      { id: 'casco', kind: 'prop', spot: 'cabinet', prop: 'helmet' },
+      { id: 'cafe', kind: 'prop', spot: 'desk', prop: 'coffee' },
+    ],
+    beats: [
+      { cue: 'llega ana', actions: [{ do: 'walk', actor: 'ana', to: 'center' }] },
+      { cue: 'se pone el casco', actions: [{ do: 'wear', actor: 'ana', target: 'casco' }] },
+      { cue: 'listo para trabajar', actions: [{ do: 'gesture', actor: 'ana', anim: 'celebrate' }] },
+    ],
+  });
+  assert.doesNotThrow(() => resolveStage3dSpec(base(), narr));
+  const bad = (mut: (s: any) => void, re: RegExp) => { const s: any = base(); mut(s); assert.throws(() => resolveStage3dSpec(s, narr), re); };
+  bad((s) => { s.beats[1].actions[0].target = 'cafe'; }, /no se puede poner/);
+  bad((s) => { s.beats[2].actions = [{ do: 'wear', actor: 'ana', target: 'casco' }]; }, /oculta|ya lleva/);
+  bad((s) => { s.beats[2].actions = [{ do: 'highlight', target: 'casco' }]; }, /oculta/);
+  bad((s) => { s.beats[1].actions[0].actor = 'casco'; }, /no es un actor/);
+});

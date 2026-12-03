@@ -6,6 +6,7 @@
  *   desk                               → sobre el escritorio (objetos)
  *   chair                              → detrás del escritorio (empleado)
  *   door                               → junto a la puerta (quien llega)
+ *   cabinet / side_table               → mueble bajo (izq.) y mesa auxiliar (bajo el tablero): objetos
  *   left / center / right              → piso
  * Tomas: wide, focus (pantalla), left / right (mitades del tablero), two_shot, close, over_shoulder.
  * Variedad por semilla: color de pared, piso, decoración.
@@ -29,14 +30,16 @@
     ctx.lights.hemi.intensity = 1.3;
     ctx.lights.sun.color.set('#F4F7FF');
     ctx.lights.sun.position.set(3, 9, 7);
-    scene.background = new THREE.Color('#EEF1F5');
+    
 
     // ---- cuarto ----
-    var floorC = pick(rand, ['#9AA5B1', '#A8A29E', '#8E9AAF']);
+    var floorC = pick(rand, ['#9AA5B1', '#B9A486', '#7C8A98', '#A2B59E']);
     scene.add(kit.box(18, 0.1, 14, floorC, [0, -0.1, 0], { roughness: 1 }));
     for (var i = -6; i <= 6; i++) scene.add(kit.box(18, 0.004, 0.02, '#7D8794', [0, 0, i * 1.0]));   // juntas de baldosa
-    var wallC = pick(rand, ['#E8EEF3', '#F1EDE6', '#E6EFEA', '#ECE8F3']);
+    // Colores bien distintos entre sí (≥ 25 de diferencia en algún canal): la variedad se nota
+    var wallC = pick(rand, ['#B9D0EE', '#F0D29C', '#AEDDBD', '#E9AFCB']);
     scene.add(kit.box(18, 5.6, 0.2, wallC, [0, 0, WALL_Z - 0.1]));
+    scene.background = new THREE.Color(wallC);
     scene.add(kit.box(18, 0.14, 0.04, '#64748B', [0, 0, WALL_Z + 0.02]));                  // zócalo
     // Pared de marca: un tinte suave del color primario (si fuera el color pleno, la camisa del
     // presentador, que es de ese color, se perdería contra la pared)
@@ -64,9 +67,10 @@
     // ---- escritorio (mostrador de atención) ----
     var desk = { x: 2.1, z: -1.75 };
     scene.add(kit.box(1.9, 0.07, 0.85, '#E7E5E4', [desk.x, 0.76, desk.z]));
-    scene.add(kit.box(1.9, 0.76, 0.06, '#475569', [desk.x, 0, desk.z + 0.4]));             // frente
-    scene.add(kit.box(0.06, 0.76, 0.8, '#475569', [desk.x - 0.92, 0, desk.z]));
-    scene.add(kit.box(0.06, 0.76, 0.8, '#475569', [desk.x + 0.92, 0, desk.z]));
+    var deskC = pick(rand, ['#475569', '#7C5236', '#1E3A5F', '#4D7C0F', '#9F1239']);
+    scene.add(kit.box(1.9, 0.76, 0.06, deskC, [desk.x, 0, desk.z + 0.4]));             // frente
+    scene.add(kit.box(0.06, 0.76, 0.8, deskC, [desk.x - 0.92, 0, desk.z]));
+    scene.add(kit.box(0.06, 0.76, 0.8, deskC, [desk.x + 0.92, 0, desk.z]));
     // silla
     scene.add(kit.cyl(0.04, 0.04, 0.42, '#1F2937', [desk.x - 0.1, 0, desk.z - 0.75], 8));
     scene.add(kit.box(0.5, 0.08, 0.48, '#334155', [desk.x - 0.1, 0.42, desk.z - 0.75]));
@@ -77,6 +81,17 @@
     scene.add(kit.box(1.1, 2.2, 0.06, '#8B5E3C', [doorX, 0, WALL_Z + 0.03]));
     scene.add(kit.box(1.24, 2.3, 0.04, '#E5E7EB', [doorX, 0, WALL_Z + 0.005]));
     scene.add(kit.box(0.08, 0.04, 0.06, '#D4D4D8', [doorX - 0.4, 1.0, WALL_Z + 0.08]));
+
+    // ---- mueble bajo (izquierda) y mesa auxiliar (bajo el tablero): lugares para objetos ----
+    var cab = { x: -4.0, z: -2.6 };
+    scene.add(kit.box(1.1, 0.92, 0.5, '#CBD5E1', [cab.x, 0, cab.z]));
+    scene.add(kit.box(1.14, 0.04, 0.54, '#94A3B8', [cab.x, 0.92, cab.z]));
+    scene.add(kit.box(0.02, 0.8, 0.01, '#94A3B8', [cab.x, 0.06, cab.z + 0.255]));
+    var side = { x: -0.7, z: -2.6 };
+    scene.add(kit.box(0.9, 0.05, 0.5, '#E7E5E4', [side.x, 0.72, side.z]));
+    [[-0.4, -0.2], [0.4, -0.2], [-0.4, 0.2], [0.4, 0.2]].forEach(function (o) {
+      scene.add(kit.box(0.04, 0.72, 0.04, '#64748B', [side.x + o[0], 0, side.z + o[1]]));
+    });
 
     // ---- decoración por semilla ----
     function plantAt(x, z) {
@@ -95,10 +110,10 @@
       scene.add(kit.box(0.7, 0.5, 0.01, c, [x, 2.35, WALL_Z + 0.04]));
     }
     var leftDecor = pick(rand, ['plant', 'cooler', 'frame']);
-    if (leftDecor === 'plant') plantAt(-4.3, -2.5);
-    else if (leftDecor === 'cooler') coolerAt(-4.3);
-    else frameAt(-4.3);
-    if (rand() < 0.6) plantAt(pick(rand, [3.6, -0.1]), -2.75);
+    if (leftDecor === 'plant') plantAt(-5.3, -2.5);
+    else if (leftDecor === 'cooler') coolerAt(-5.3);
+    else frameAt(-4.0);
+    if (rand() < 0.6) plantAt(pick(rand, [3.6, 0.35]), -2.75);
     // lámparas de techo (solo se ven en tomas abiertas)
     [-1.8, 2.2].forEach(function (x) {
       var lamp = kit.box(1.2, 0.05, 0.3, '#F8FAFC', [x, 4.2, -1.2]);
@@ -121,6 +136,8 @@
       left: { kind: 'floor', pos: [-2.7, 0, -1.2], yaw: 0.45, anchorY: 1.25, propScale: 2.2 },
       center: { kind: 'floor', pos: [0.55, 0, -0.75], yaw: 0.75, anchorY: 1.25, propScale: 2.2 },
       right: { kind: 'floor', pos: [3.3, 0, -0.6], yaw: -0.45, anchorY: 1.25, propScale: 2.2 },
+      cabinet: { kind: 'floor', pos: [cab.x, 0.94, cab.z], yaw: 0.4, anchorY: 0.7, propScale: 1.4 },
+      side_table: { kind: 'floor', pos: [side.x, 0.745, side.z], yaw: 0.2, anchorY: 0.7, propScale: 1.4 },
     };
 
     var shots = {

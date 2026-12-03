@@ -59,7 +59,7 @@ html,body{width:1920px;height:1080px;overflow:hidden;background:#000}
   border-radius:26px;background:rgba(255,253,247,.96);
   box-shadow:0 0 0 calc(var(--hl)*10px) color-mix(in srgb,var(--secondary) 70%,transparent),0 10px 24px rgba(0,0,0,.28);
   border-top:10px solid var(--tone)}
-.ov-surface .ov-img{flex:1 1 auto;min-height:0;max-height:52%;max-width:100%;object-fit:contain}
+.ov-surface .ov-img{flex:0 0 auto;height:46%;max-width:100%;object-fit:contain}
 .ov-text{font-family:'Inter',sans-serif;font-weight:800;color:#14161A;font-size:50px;line-height:1.15;text-align:center;
   text-wrap:balance;overflow-wrap:anywhere;max-width:100%}
 .ov-float .ov-inner{padding:14px 26px;border-radius:999px;background:#fff;border:4px solid var(--tone);

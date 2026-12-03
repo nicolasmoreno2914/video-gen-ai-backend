@@ -79,6 +79,18 @@ test('nombre largo en una celda → clipped', async () => {
   assert.ok(issues.some((i) => i.kind === 'clipped' && /Mantenimiento anual/.test(i.detail)), kinds(issues));
 });
 
+test('número largo alineado a la derecha (se desborda hacia la izquierda) → clipped', async () => {
+  const issues = await check({
+    stage: 'spreadsheet', pattern: 'steps', pieces: [],
+    beats: [
+      { cue: 'uno', actions: [{ do: 'stage', name: 'fill', args: { rows: [['Deuda', 98765432101]] } }] },
+      { cue: 'dos', actions: [{ do: 'stage', name: 'select_cell', args: { cell: 'B3' } }] },
+      { cue: 'tres', actions: [{ do: 'stage', name: 'select_cell', args: { cell: 'B4' } }] },
+    ],
+  }, 'uno dos tres');
+  assert.ok(issues.some((i) => i.kind === 'clipped' && /98\.765/.test(i.detail)), kinds(issues));
+});
+
 test('toma muy abierta sobre la hoja → too_small', async () => {
   const issues = await check({
     stage: 'spreadsheet', pattern: 'steps', pieces: [],

@@ -32,7 +32,7 @@ export function speechSpans(words: WordTiming[] | null, gap = 0.3): Array<[numbe
 
 /** Duración (s) de cada acción; las acciones propias del escenario dependen de sus argumentos. */
 export const ACTION_SECONDS = {
-  show: 0.5, hide: 0.5, highlight: 0.8, point: 1.0, walk: 1.6, gesture: 1.4,
+  show: 0.5, hide: 0.5, highlight: 0.8, point: 1.0, walk: 1.6, gesture: 1.4, wear: 1.3,
   stamp: 0.7, count: 1.2, mark: 0.6, shot: 1.8,
 } as const;
 

@@ -209,9 +209,26 @@
       camera.lookAt(cam.look[0], cam.look[1], cam.look[2]);
       camera.updateMatrixWorld();
 
+      // Actores primero: los objetos que se ponen vuelan hacia un punto de su cuerpo
+      Object.keys(actors).forEach(function (id) { actors[id].seek(t, ctx, acts); });
       cfg.spec.pieces.forEach(function (p) {
         var obj = props[p.id];
         if (!obj) return;
+        var wear = null;
+        acts.forEach(function (a) { if (a.action.do === 'wear' && a.action.target === p.id && t >= a.start) wear = a; });
+        if (wear) {
+          // Vuela en arco desde su lugar hasta el cuerpo del actor y desaparece al llegar (queda puesto)
+          var q = ease.inOut(track(t, wear.start, wear.end));
+          var home = stage.spots[p.spot].pos;
+          var to = actors[wear.action.actor] ? actors[wear.action.actor].attachPoint(p.prop) : home;
+          obj.visible = q < 1;
+          obj.position.set(lerp(home[0], to[0], q), lerp(home[1], to[1], q) + 0.6 * Math.sin(Math.PI * q), lerp(home[2], to[2], q));
+          obj.rotation.y = (stage.spots[p.spot].yaw || 0) + q * Math.PI * 2;
+          obj.scale.setScalar(obj.userData.baseScale * lerp(1, 0.75, q));
+          return;
+        }
+        obj.position.set(stage.spots[p.spot].pos[0], stage.spots[p.spot].pos[1], stage.spots[p.spot].pos[2]);
+        obj.rotation.y = stage.spots[p.spot].yaw || 0;
         var v = visibilityAt(t, p, acts);
         var pulse = 0;
         acts.forEach(function (a) {
@@ -220,7 +237,6 @@
         obj.visible = v > 0.001;
         obj.scale.setScalar(obj.userData.baseScale * ease.back(v) * (1 + 0.08 * pulse));
       });
-      Object.keys(actors).forEach(function (id) { actors[id].seek(t, ctx, acts); });
       if (stage.seek) stage.seek(t, acts);
       scene.updateMatrixWorld();
       renderer.render(scene, camera);

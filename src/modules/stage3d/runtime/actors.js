@@ -92,13 +92,51 @@
     var LR = leg(-1);
     var LL = leg(1);
 
+    // Equipo que se puede poner (acción wear): oculto hasta que llega
+    var gear = { helmet: new THREE.Group(), vest: new THREE.Group() };
+    var dome = new THREE.Mesh(new THREE.SphereGeometry(0.262, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), kit.mat('#FACC15'));
+    dome.position.y = 0.3;
+    dome.scale.set(1, 0.82, 1.02);
+    dome.castShadow = true;
+    gear.helmet.add(dome);
+    gear.helmet.add(part(0.58, 0.035, 0.56, '#EAB308', 0, 0.3, 0.04));      // ala
+    head.add(gear.helmet);
+    gear.vest.add(part(0.5, 0.52, 0.3, '#F97316', 0, 0.3, 0));
+    gear.vest.add(part(0.51, 0.05, 0.31, '#E5E7EB', 0, 0.2, 0));
+    gear.vest.add(part(0.51, 0.05, 0.31, '#E5E7EB', 0, 0.36, 0));
+    gear.vest.add(part(0.05, 0.53, 0.31, '#9CA3AF', 0, 0.3, 0));
+    torso.add(gear.vest);
+    [R, L].forEach(function (s) {
+      var g = part(0.15, 0.15, 0.15, '#2563EB', 0, -0.31, 0);
+      var cuff = part(0.15, 0.06, 0.15, '#1E40AF', 0, -0.22, 0);
+      s.el.add(g);
+      s.el.add(cuff);
+      s.gloveMeshes = [g, cuff];
+    });
+    Object.keys(gear).forEach(function (k) { gear[k].visible = false; });
+    function setGloves(on) { [R, L].forEach(function (s) { s.gloveMeshes.forEach(function (m) { m.visible = on; }); }); }
+    setGloves(false);
+
     // Parpadeos: horario fijo por semilla
     var blinks = [];
     for (var bt = 0.8 + rand() * 2; bt < 600; bt += 3 + rand() * 2) blinks.push(bt);
     var phase = rand() * TAU;
 
-    var soloActor = ctx.cfg.spec.pieces.filter(function (p) { return p.kind === 'actor'; }).length === 1;
+    // Narra (mueve la boca con la voz) solo si es el único actor y la escena no es una situación con personajes
+    var soloActor = ctx.cfg.spec.pieces.filter(function (p) { return p.kind === 'actor'; }).length === 1 && ctx.cfg.spec.pattern !== 'situation';
     var a = { root: root, home: null, id: opts.id, joints: { R: R, L: L, head: head, body: body } };
+    var propOf = {};
+    ctx.cfg.spec.pieces.forEach(function (p) { if (p.kind === 'prop') propOf[p.id] = p.prop; });
+
+    /** Punto del cuerpo (mundo) donde va cada equipo: hacia ahí vuela el objeto. */
+    a.attachPoint = function (name) {
+      root.updateMatrixWorld(true);
+      var v = new THREE.Vector3();
+      if (name === 'helmet') head.localToWorld(v.set(0, 0.42, 0));
+      else if (name === 'vest') torso.localToWorld(v.set(0, 0.3, 0.05));
+      else R.el.localToWorld(v.set(0, -0.31, 0));
+      return v.toArray();
+    };
 
     // ---- estado en t ----
     function spotPos(name) {
@@ -204,6 +242,18 @@
           head.rotation.x += 0.03 * Math.sin(TAU * 1.9 * t) * sp;
         }
       }
+
+      // Equipo puesto (cuando termina de volar hasta el actor); al recibirlo, un pequeño asentimiento
+      var wearing = { helmet: false, vest: false, gloves: false };
+      acts.forEach(function (ta) {
+        var ac = ta.action;
+        if (ac.do !== 'wear' || ac.actor !== a.id || t < ta.end) return;
+        wearing[propOf[ac.target]] = true;
+        head.rotation.x += 0.12 * M.bell(t, ta.end, ta.end + 0.6, 0.2, 0.3);
+      });
+      gear.helmet.visible = wearing.helmet;
+      gear.vest.visible = wearing.vest;
+      setGloves(wearing.gloves);
 
       // Parpadeo (0,14 s)
       blinks.forEach(function (b) { if (t >= b && t < b + 0.14) eyes.forEach(function (e) { e.scale.y = 0.15; }); });

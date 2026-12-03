@@ -79,7 +79,16 @@ const IN_PAGE = `(${String.raw`(cfg) => {
     // Solo cuenta como cortado si su caja recorta (overflow hidden/clip); si no, se desborda a la vista
     const ovf = getComputedStyle(el);
     const clips = ovf.overflowX !== 'visible' || ovf.overflowY !== 'visible';
-    if (clips && (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1)) {
+    // Una sola línea: se mide el ancho real del texto con su fuente (el desborde hacia la izquierda de
+    // un número alineado a la derecha no aparece en scrollWidth). Varias líneas: alto/ancho de desplazamiento.
+    let tooWide = false;
+    if (ovf.whiteSpace === 'nowrap' || ovf.whiteSpace === 'pre') {
+      const c2 = (window.__measure = window.__measure || document.createElement('canvas').getContext('2d'));
+      c2.font = ovf.fontStyle + ' ' + ovf.fontWeight + ' ' + ovf.fontSize + ' ' + ovf.fontFamily;
+      const avail = el.clientWidth - parseFloat(ovf.paddingLeft) - parseFloat(ovf.paddingRight);
+      tooWide = c2.measureText(el.textContent.trim()).width > avail + 1;
+    }
+    if (clips && (tooWide || el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1)) {
       issues.push({ kind: 'clipped', detail: 'el texto "' + el.textContent.trim().slice(0, 40) + '" no cabe en su caja' });
     }
     const r = el.getBoundingClientRect();

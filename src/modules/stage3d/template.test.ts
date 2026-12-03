@@ -79,3 +79,50 @@ test('el runtime no usa reloj ni azar del navegador', () => {
     assert.doesNotMatch(code, /Math\.random|Date\.now|performance\.now|requestAnimationFrame|new Date\(/, f);
   }
 });
+
+/** Fracción de píxeles distintos (umbral 24 por canal) entre el lienzo 3D de dos escenas en t. */
+async function pixelDiff(htmlA: string, htmlB: string, t: number): Promise<number> {
+  const grab = async (html: string) => {
+    const p = await openStage3dPage(browser, html);
+    const url = await p.evaluate((x) => { const an = (window as any).__anim; an.seek(x); return (document.getElementById('gl') as HTMLCanvasElement).toDataURL('image/png'); }, t);
+    await p.close();
+    return url;
+  };
+  const [a, b] = [await grab(htmlA), await grab(htmlB)];
+  return page.evaluate(async (ua: string, ub: string) => {
+    const load = (u: string) => new Promise<HTMLImageElement>((r) => { const i = new Image(); i.onload = () => r(i); i.src = u; });
+    const [ia, ib] = [await load(ua), await load(ub)];
+    const c = document.createElement('canvas');
+    c.width = 480; c.height = 270;
+    const g = c.getContext('2d')!;
+    g.drawImage(ia, 0, 0, 480, 270);
+    const da = g.getImageData(0, 0, 480, 270).data;
+    g.drawImage(ib, 0, 0, 480, 270);
+    const db = g.getImageData(0, 0, 480, 270).data;
+    let diff = 0;
+    for (let i = 0; i < da.length; i += 4) {
+      if (Math.abs(da[i] - db[i]) > 24 || Math.abs(da[i + 1] - db[i + 1]) > 24 || Math.abs(da[i + 2] - db[i + 2]) > 24) diff++;
+    }
+    return diff / (da.length / 4);
+  }, a, b);
+}
+
+for (const stage of ['classroom', 'office', 'spreadsheet'] as const) {
+  test(`variedad (C9): ${stage} con dos semillas se ve distinto en ≥ 15 % de la toma general`, async () => {
+    const raw = { stage, pattern: 'steps', pieces: [], beats: [
+      { cue: 'uno', actions: [{ do: 'stamp', text: 'A', tone: 'neutral' }] },
+      { cue: 'dos', actions: [{ do: 'stamp', text: 'B', tone: 'neutral' }] },
+      { cue: 'tres', actions: [{ do: 'stamp', text: 'C', tone: 'neutral' }] },
+    ] };
+    const build = (seed: string) => {
+      const spec = resolveStage3dSpec({ ...raw, seed }, 'uno dos tres');
+      return buildStage3dTemplate(spec, buildTimeline(spec, null, 10), { brand: BRAND, images: {} });
+    };
+    // Varias parejas de semillas: la variedad debe aparecer en la mayoría, no por suerte
+    const pairs = [['tema-a', 'tema-b'], ['salud', 'finanzas'], ['excel', 'cocina']];
+    const diffs = [];
+    for (const [x, y] of pairs) diffs.push(await pixelDiff(build(x), build(y), 0.5));
+    const ok = diffs.filter((d) => d >= 0.15).length;
+    assert.ok(ok >= 2, `diferencias: ${diffs.map((d) => (d * 100).toFixed(1) + ' %').join(', ')}`);
+  });
+}

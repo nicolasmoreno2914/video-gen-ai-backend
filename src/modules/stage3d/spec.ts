@@ -1,6 +1,6 @@
 import { normalizeToken } from '../slides/reveal-timing';
 import { ALL_SHOTS, PATTERN_DEFS, PATTERNS, PatternDef, PatternId } from './library/patterns';
-import { ArgKind, SHEET_CELL, SHEET_MAX_ROWS, STAGE_DEFS, STAGES, StageDef, StageId } from './library/stages';
+import { ArgKind, SHEET_CELL, SHEET_MAX_ROWS, STAGE_DEFS, STAGES, StageDef, StageId, WEARABLES } from './library/stages';
 
 // Guion 3D de una escena (tipo de video stage3d). La IA lo escribe en JSON; aquí se valida y se
 // normaliza. Cualquier problema lanza Stage3dSpecError con un mensaje en español pensado para
@@ -20,7 +20,7 @@ export const GESTURES = ['talk', 'nod', 'shake', 'celebrate', 'think'] as const;
 
 export const MAX_ACTIONS_PER_BEAT = 4;
 export const MAX_BIG_ACTIONS_PER_BEAT = 2;
-const BIG_ACTIONS = new Set(['walk', 'shot', 'stage']);
+const BIG_ACTIONS = new Set(['walk', 'shot', 'stage', 'wear']);
 export const TEXT_MAX = { label: 40, stamp: 14, card: 90, number: 40 } as const;
 const MAX_WORD = 18;
 
@@ -45,6 +45,8 @@ export type Stage3dAction =
   | { do: 'point'; actor: string; target: string }
   | { do: 'walk'; actor: string; to: string }
   | { do: 'gesture'; actor: string; anim: typeof GESTURES[number] }
+  /** El actor se pone un objeto (casco, chaleco, guantes): vuela hasta él y queda puesto. */
+  | { do: 'wear'; actor: string; target: string }
   | { do: 'stamp'; text: string; tone: Tone }
   | { do: 'count'; target: string; to: number }
   | { do: 'mark'; target: string; as: 'correct' | 'incorrect' }
@@ -167,7 +169,7 @@ function parseStageArgs(name: string, rawArgs: unknown, kinds: Readonly<Record<s
 }
 
 function parseAction(raw: Record<string, unknown>, where: string, stage: StageDef, pattern: PatternDef): Stage3dAction {
-  const kinds = ['show', 'hide', 'highlight', 'point', 'walk', 'gesture', 'stamp', 'count', 'mark', 'shot', 'stage'] as const;
+  const kinds = ['show', 'hide', 'highlight', 'point', 'walk', 'gesture', 'wear', 'stamp', 'count', 'mark', 'shot', 'stage'] as const;
   const d = pick(raw.do, kinds, `${where}: do`);
   switch (d) {
     case 'show':
@@ -180,6 +182,8 @@ function parseAction(raw: Record<string, unknown>, where: string, stage: StageDe
       return { do: d, actor: str(raw.actor, 30), to: str(raw.to, 30) };
     case 'gesture':
       return { do: d, actor: str(raw.actor, 30), anim: pick(raw.anim, GESTURES, `${where}: anim`) };
+    case 'wear':
+      return { do: d, actor: str(raw.actor, 30), target: str(raw.target, 30) };
     case 'stamp':
       return { do: d, text: text(raw.text, TEXT_MAX.stamp, `${where}: sello`, { required: true })!, tone: raw.tone == null ? 'neutral' : pick(raw.tone, TONES, `${where}: tone`) };
     case 'count':
@@ -220,6 +224,7 @@ function checkReferences(beats: Stage3dBeat[], pieces: Stage3dPiece[], stage: St
     if (p.kind !== 'actor') throw new Stage3dSpecError(`${where}: "${id}" no es un actor`);
     return p;
   };
+  const worn = new Set<string>();
   const mustBeVisible = (id: string, where: string) => {
     if (!visible.get(id)) throw new Stage3dSpecError(`${where}: la pieza "${id}" todavía está oculta (muéstrala antes con show)`);
   };
@@ -265,6 +270,19 @@ function checkReferences(beats: Stage3dBeat[], pieces: Stage3dPiece[], stage: St
       case 'gesture':
         actor(a.actor, where);
         break;
+      case 'wear': {
+        actor(a.actor, where);
+        const p = piece(a.target, where);
+        if (p.kind !== 'prop' || !(WEARABLES as readonly string[]).includes(p.prop ?? '')) {
+          throw new Stage3dSpecError(`${where}: "${a.target}" no se puede poner (solo objetos: ${WEARABLES.join(', ')})`);
+        }
+        mustBeVisible(a.target, where);
+        const key = `${a.actor}|${p.prop}`;
+        if (worn.has(key)) throw new Stage3dSpecError(`${where}: "${a.actor}" ya lleva puesto ${p.prop}`);
+        worn.add(key);
+        visible.set(a.target, false); // ya no está en su lugar: lo lleva el actor
+        break;
+      }
       default:
         break;
     }

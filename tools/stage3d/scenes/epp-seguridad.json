@@ -1,0 +1,26 @@
+{
+  "id": "epp-seguridad",
+  "title": "Elementos de protección personal",
+  "narration": "En cualquier obra o bodega, los elementos de protección personal pueden salvarte la vida. Mira a Andrés: acaba de llegar a su turno. Antes de empezar, se pone el casco, que lo protege de golpes y de objetos que caen. Luego el chaleco reflectivo, para que todos lo vean, incluso con poca luz. Y por último los guantes, que cuidan sus manos de cortes y químicos. Ahora sí está listo para trabajar con seguridad. Recuerda: el equipo solo protege si lo usas siempre y en buen estado. Nunca empieces una tarea sin revisarlo.",
+  "spec": {
+    "stage": "office",
+    "pattern": "situation",
+    "pieces": [
+      { "id": "andres", "kind": "actor", "spot": "door" },
+      { "id": "casco", "kind": "prop", "spot": "cabinet", "prop": "helmet" },
+      { "id": "chaleco", "kind": "prop", "spot": "side_table", "prop": "vest" },
+      { "id": "guantes", "kind": "prop", "spot": "desk", "prop": "gloves" },
+      { "id": "epp", "kind": "card", "spot": "whiteboard_left", "text": "Casco, chaleco y guantes", "image": "rescue-worker-s-helmet" },
+      { "id": "revisa", "kind": "card", "spot": "whiteboard_right", "text": "Úsalo siempre y en buen estado", "image": "magnifying-glass-tilted-left", "tone": "correct" }
+    ],
+    "beats": [
+      { "cue": "pueden salvarte la vida", "actions": [{ "do": "show", "target": "epp" }] },
+      { "cue": "acaba de llegar", "actions": [{ "do": "walk", "actor": "andres", "to": "center" }] },
+      { "cue": "se pone el casco", "actions": [{ "do": "wear", "actor": "andres", "target": "casco" }, { "do": "shot", "name": "two_shot" }] },
+      { "cue": "el chaleco reflectivo", "actions": [{ "do": "wear", "actor": "andres", "target": "chaleco" }] },
+      { "cue": "por último los guantes", "actions": [{ "do": "wear", "actor": "andres", "target": "guantes" }] },
+      { "cue": "listo para trabajar", "actions": [{ "do": "shot", "name": "wide" }, { "do": "gesture", "actor": "andres", "anim": "celebrate" }, { "do": "stamp", "text": "¡LISTO!", "tone": "correct" }] },
+      { "cue": "en buen estado", "actions": [{ "do": "show", "target": "revisa" }, { "do": "point", "actor": "andres", "target": "revisa" }] }
+    ]
+  }
+}

@@ -17,7 +17,7 @@
   var COLS = 4;
   var ROWS = 8;
   var HEAD_W = 0.42;
-  var COL_WS = [1.36, 0.88, 0.88, 0.88];   // A más ancha: ahí van los nombres
+  var COL_WS = [1.25, 1.15, 0.8, 0.8];   // A: nombres; B: valores (caben millones); C–D angostas
   function colX(c) { var x = HEAD_W; for (var k = 0; k < c - 1; k++) x += COL_WS[k]; return x; } // borde izquierdo de la columna c (1..4)
   var ROW_H = 0.33;
   var BAR_H = 0.4;           // barra de fórmulas
@@ -38,10 +38,26 @@
     ctx.renderer.toneMappingExposure = 1.08;
     ctx.lights.hemi.intensity = 1.35;
     ctx.lights.sun.position.set(-3, 8, 8);
-    var bg = '#' + new THREE.Color(pick(rand, ['#EEF2F7', '#F1F5F4', '#F4F1F7'])).lerp(new THREE.Color(brand.primaryColor), 0.06).getHexString();
+    var bg = pick(rand, ['#E6EDF7', '#F6EADA', '#DFF0E4', '#EEE0F3', '#F6E1E1']);
     scene.background = new THREE.Color(bg);
     scene.fog = new THREE.Fog(bg, 12, 26);
     scene.add(kit.box(40, 0.1, 30, '#' + new THREE.Color(bg).multiplyScalar(0.97).getHexString(), [0, -0.1, -4], { roughness: 1 }));
+
+    // ---- formas decorativas al fondo (posición, forma y color según la semilla) ----
+    var shapes = ['box', 'ball', 'cone'];
+    for (var k = 0; k < 7; k++) {
+      var kind = pick(rand, shapes);
+      var col = pick(rand, ['#93C5FD', '#FCA5A5', '#FDE68A', '#86EFAC', '#C4B5FD', '#F9A8D4', brand.secondaryColor]);
+      var size = 0.6 + rand() * 1.4;
+      var geo = kind === 'box' ? new THREE.BoxGeometry(size, size, size)
+        : kind === 'ball' ? new THREE.IcosahedronGeometry(size * 0.6, 1) : new THREE.ConeGeometry(size * 0.6, size * 1.2, 6);
+      var m = new THREE.Mesh(geo, kit.mat(col));
+      var side = k % 2 === 0 ? -1 : 1;
+      m.position.set(side * (3.4 + rand() * 4.5), size * 0.5 + rand() * 2.2, -4.5 - rand() * 4);
+      m.rotation.set(rand() * 0.6, rand() * Math.PI, 0);
+      m.castShadow = true;
+      scene.add(m);
+    }
 
     // ---- panel de la hoja (grupo inclinado; origen = esquina inferior izquierda, frente +z) ----
     var panel = new THREE.Group();
@@ -50,12 +66,13 @@
     scene.add(panel);
     var px0 = -HEAD_W / 2; // x local donde empieza la hoja (ver posición del grupo)
     var backH = SHEET_H + BAR_H + TITLE_H + 0.3;
-    var back = kit.box(SHEET_W + 0.24, backH, 0.1, '#1F2937', null);
+    var frameC = pick(rand, ['#1F2937', '#1E3A5F', '#3F3F46', '#14532D', '#4C1D95']);
+    var back = kit.box(SHEET_W + 0.24, backH, 0.1, frameC, null);
     back.position.set(px0 + SHEET_W / 2, backH / 2 - 0.12, -0.06);
     panel.add(back);
     // pata / soporte
-    scene.add(kit.box(0.5, ORIGIN.y, 0.5, '#334155', [panel.position.x + SHEET_W / 2 - HEAD_W / 2, 0, ORIGIN.z - 0.15]));
-    scene.add(kit.box(2.2, 0.06, 1.0, '#334155', [panel.position.x + SHEET_W / 2 - HEAD_W / 2, 0, ORIGIN.z - 0.1]));
+    scene.add(kit.box(0.5, ORIGIN.y, 0.5, frameC, [panel.position.x + SHEET_W / 2 - HEAD_W / 2, 0, ORIGIN.z - 0.15]));
+    scene.add(kit.box(2.2, 0.06, 1.0, frameC, [panel.position.x + SHEET_W / 2 - HEAD_W / 2, 0, ORIGIN.z - 0.1]));
 
     // Losetas: cabeceras grises, celdas blancas; centro de cada celda en coordenadas locales
     function cellCenter(c, r) { // c: 0 = cabecera de fila, 1..4 = A..D ; r: 0 = cabecera, 1..8

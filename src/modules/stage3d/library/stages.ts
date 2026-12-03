@@ -28,7 +28,7 @@ export const STAGE_DEFS: Record<StageId, StageDef> = {
   },
   office: {
     id: 'office',
-    spots: ['screen', 'desk', 'whiteboard_left', 'whiteboard_right', 'door', 'left', 'center', 'right', 'chair'],
+    spots: ['screen', 'desk', 'whiteboard_left', 'whiteboard_right', 'door', 'left', 'center', 'right', 'chair', 'cabinet', 'side_table'],
     props: ['laptop', 'phone', 'folder', 'coffee', 'plant', 'printer', 'helmet', 'vest', 'gloves'],
     actions: { screen: { text: 'text40' } },
     maxPieces: 8,
@@ -47,6 +47,9 @@ export const STAGE_DEFS: Record<StageId, StageDef> = {
     maxPieces: 6,
   },
 };
+
+/** Objetos que un actor puede ponerse (acción wear). */
+export const WEARABLES = ['helmet', 'vest', 'gloves'] as const;
 
 /** Celdas de la hoja: columnas A–D, filas 1–8. */
 export const SHEET_CELL = /^[A-D][1-8]$/;
