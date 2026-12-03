@@ -18,7 +18,7 @@ import { renderToMp4 } from './render';
 // Uso: npx ts-node tools/stage3d/bench.ts <carpeta de salida> [id de escena ...] [--no-video] [--seed=x]
 
 const BRAND = { primaryColor: '#1E3A8A', secondaryColor: '#0EA5E9', institutionName: 'Cursia' };
-const SCENES_DIR = path.join(__dirname, 'scenes');
+const SCENES_DIR = path.join(__dirname, '..', '..', 'src', 'modules', 'stage3d', 'examples');
 
 export interface BenchScene { id: string; title: string; narration: string; spec: unknown }
 

@@ -5,7 +5,7 @@ import * as path from 'path';
 import { checkStage3dNumbers, shownNumbers } from './numbers';
 import { resolveStage3dSpec, Stage3dSpecError } from './spec';
 
-const SCENES = path.join(__dirname, '..', '..', '..', 'tools', 'stage3d', 'scenes');
+const SCENES = path.join(__dirname, 'examples');
 
 test('las 5 escenas de referencia no muestran cifras inventadas', () => {
   const files = fs.readdirSync(SCENES).filter((f) => f.endsWith('.json') && !f.endsWith('.classic.json'));

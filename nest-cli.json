@@ -9,6 +9,10 @@
       {
         "include": "modules/stage3d/runtime/*.js",
         "outDir": "dist"
+      },
+      {
+        "include": "modules/stage3d/examples/*.json",
+        "outDir": "dist"
       }
     ]
   }

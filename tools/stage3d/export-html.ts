@@ -10,7 +10,7 @@ import { fakeWordTimings } from '../../src/modules/stage3d/estimated-timings';
 // Uso: npx ts-node tools/stage3d/export-html.ts <carpeta de salida> [id de escena ...]
 
 const BRAND = { primaryColor: '#1E3A8A', secondaryColor: '#0EA5E9', institutionName: 'Cursia' };
-const SCENES_DIR = path.join(__dirname, 'scenes');
+const SCENES_DIR = path.join(__dirname, '..', '..', 'src', 'modules', 'stage3d', 'examples');
 
 function main(): void {
   const [outDir, ...ids] = process.argv.slice(2);

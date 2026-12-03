@@ -10,14 +10,14 @@ import { renderToMp4 } from './render';
 
 // La misma escena hecha con el motor de hoy (motion_scene), para comparar lado a lado con la 3D.
 // Mismos tiempos simulados, mismos subtítulos, misma marca. Costo $0.
-// Uso: npx ts-node tools/stage3d/classic-compare.ts <carpeta de salida> <id>   (lee scenes/<id>.classic.json)
+// Uso: npx ts-node tools/stage3d/classic-compare.ts <carpeta de salida> <id>   (lee src/modules/stage3d/examples/<id>.classic.json)
 
 const BRAND = { primaryColor: '#1E3A8A', secondaryColor: '#0EA5E9', institutionName: 'Cursia', logoBase64: null };
 
 (async () => {
   const [outDir, id] = process.argv.slice(2);
-  const scene = JSON.parse(fs.readFileSync(path.join(__dirname, 'scenes', `${id}.json`), 'utf8'));
-  const classic = JSON.parse(fs.readFileSync(path.join(__dirname, 'scenes', `${id}.classic.json`), 'utf8'));
+  const scene = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'modules', 'stage3d', 'examples', `${id}.json`), 'utf8'));
+  const classic = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'modules', 'stage3d', 'examples', `${id}.classic.json`), 'utf8'));
   const { spec } = prepareMotionSpec(classic);
   const { words, duration } = fakeWordTimings(scene.narration);
   const cues = spec.beats.map((b) => b.cue);

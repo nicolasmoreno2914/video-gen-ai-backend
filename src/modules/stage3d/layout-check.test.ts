@@ -119,7 +119,7 @@ test('sin dibujar WebGL la revisión da exactamente lo mismo (5 escenas de refer
   const fs = await import('fs');
   const path = await import('path');
   const { fakeWordTimings } = await import('./estimated-timings');
-  const dir = path.join(__dirname, '..', '..', '..', 'tools', 'stage3d', 'scenes');
+  const dir = path.join(__dirname, 'examples');
   const scenes: Array<{ spec: unknown; narration: string }> = fs.readdirSync(dir)
     .filter((f) => f.endsWith('.json') && !f.endsWith('.classic.json'))
     .map((f) => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')));
