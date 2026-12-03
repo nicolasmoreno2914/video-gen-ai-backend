@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import * as assert from 'node:assert/strict';
 import { WordTiming } from '../slides/reveal-timing';
 import { Stage3dSpec } from './spec';
-import { ACTION_SECONDS, buildTimeline, MIN_SHOT_GAP, END_GUARD, speechSpans } from './timing';
+import { ACTION_SECONDS, buildTimeline, MIN_SHOT_GAP, END_GUARD, MAX_PROGRESSIVE, speechSpans } from './timing';
 
 /** Una palabra cada 0,4 s. */
 function words(text: string, start = 0.5): WordTiming[] {
@@ -112,11 +112,6 @@ test('sin tiempos de voz: reparto uniforme y en orden', () => {
   for (let i = 1; i < 4; i++) assert.ok(starts[i] - starts[i - 1] > 2);
 });
 
-test('duración de acciones propias según el largo del texto', () => {
-  const tl = buildTimeline(spec(BEATS), words(NARR), 30);
-  const w = tl.actions.find((a) => a.action.do === 'stage')!;
-  assert.ok(w.end - w.start >= 0.6 && w.end - w.start <= 2.0);
-});
 
 test('tramos de habla: palabras seguidas se unen, las pausas los separan', () => {
   const ws: WordTiming[] = [
@@ -125,4 +120,13 @@ test('tramos de habla: palabras seguidas se unen, las pausas los separan', () =>
   ];
   assert.deepEqual(speechSpans(ws), [[0, 1.1], [1.6, 1.9]]);
   assert.deepEqual(speechSpans(null), []);
+});
+
+test('escribir/teclear se estira al ritmo de la voz hasta el siguiente beat (máx. 6 s)', () => {
+  const tl = buildTimeline(spec(BEATS), words(NARR), 30);
+  const w = tl.actions.find((a) => a.action.do === 'stage')!;
+  const next = Math.min(...tl.actions.filter((a) => a.beat === 3).map((a) => a.start));
+  assert.ok(w.end <= next - 0.4 + 1e-9, `termina antes del siguiente beat (${w.end} / ${next})`);
+  assert.ok(w.end - w.start <= MAX_PROGRESSIVE + 1e-9);
+  assert.ok(w.end - w.start > 1.5, `se estiró (${(w.end - w.start).toFixed(2)} s)`);
 });

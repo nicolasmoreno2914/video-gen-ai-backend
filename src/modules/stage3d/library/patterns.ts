@@ -6,9 +6,12 @@ export type PatternId = typeof PATTERNS[number];
 
 export type PatternRequirement = 'actor' | 'two_sides';
 
+/** Tomas que todo escenario define (probadas una por una). La IA puede usar cualquiera. */
+export const ALL_SHOTS = ['wide', 'focus', 'over_shoulder', 'left', 'right', 'two_shot', 'close'] as const;
+
 export interface PatternDef {
   id: PatternId;
-  /** Tomas permitidas; la primera es la de apertura. */
+  /** Tomas recomendadas para el patrón (guía para la IA); la primera es la de apertura. */
   shots: readonly string[];
   minBeats: number;
   maxBeats: number;

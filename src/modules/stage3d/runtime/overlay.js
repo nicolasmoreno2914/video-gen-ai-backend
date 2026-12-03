@@ -217,7 +217,7 @@
           var v = t < a.start ? 0 : Math.max(0, Math.min(1, vin) * vout);
           s.el.style.opacity = Math.min(1, v * 1.4).toFixed(4);
           s.el.style.visibility = v > 0.001 ? 'visible' : 'hidden';
-          s.el.style.transform = 'translateX(-50%) scale(' + (0.6 + 0.4 * vin).toFixed(4) + ') rotate(-4deg)';
+          s.el.style.transform = 'scale(' + (0.6 + 0.4 * vin).toFixed(4) + ') rotate(-4deg)';
         });
       }
 

@@ -1,0 +1,21 @@
+{
+  "id": "presupuesto",
+  "title": "Presupuesto personal: en qué se va el dinero",
+  "narration": "¿En qué se va tu dinero cada mes? Anota tus gastos principales en una hoja: vivienda, comida, transporte, ocio y ahorro. Ahora míralos en un gráfico. La vivienda es la barra más alta: casi la mitad de lo que gastas. La comida es la segunda. Y el ahorro, aunque es pequeño, es la parte que te protege en el futuro. Revisar esto cada mes te ayuda a decidir mejor.",
+  "spec": {
+    "stage": "spreadsheet",
+    "pattern": "parts",
+    "pieces": [
+      { "id": "titulo", "kind": "label", "spot": "sheet", "text": "Mi presupuesto" },
+      { "id": "vivienda", "kind": "number", "spot": "chart", "value": 0, "text": "% en vivienda" },
+      { "id": "ahorro", "kind": "label", "spot": "right", "text": "Ahorro = tu protección", "tone": "correct" }
+    ],
+    "beats": [
+      { "cue": "anota tus gastos principales", "actions": [{ "do": "show", "target": "titulo" }, { "do": "stage", "name": "fill", "args": { "rows": [["Vivienda", 1200000], ["Comida", 700000], ["Transporte", 300000], ["Ocio", 250000], ["Ahorro", 200000]] } }] },
+      { "cue": "en un gráfico", "actions": [{ "do": "shot", "name": "right" }, { "do": "stage", "name": "chart_bars", "args": {} }] },
+      { "cue": "la barra más alta", "actions": [{ "do": "show", "target": "vivienda" }, { "do": "count", "target": "vivienda", "to": 45 }] },
+      { "cue": "el ahorro", "actions": [{ "do": "show", "target": "ahorro" }] },
+      { "cue": "decidir mejor", "actions": [{ "do": "stamp", "text": "CADA MES ✓", "tone": "correct" }] }
+    ]
+  }
+}

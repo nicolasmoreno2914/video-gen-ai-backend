@@ -36,6 +36,11 @@ export const ACTION_SECONDS = {
   stamp: 0.7, count: 1.2, mark: 0.6, shot: 1.8,
 } as const;
 
+/** Acciones que van "al ritmo de la voz" (escribir, teclear, llenar filas): se estiran hasta el siguiente beat. */
+export const PROGRESSIVE = new Set(['write', 'screen', 'type_formula', 'fill']);
+export const MAX_PROGRESSIVE = 6;
+const PROGRESSIVE_GAP = 0.4;
+
 export const STAGGER = 0.2;        // separación entre acciones del mismo beat
 export const MIN_SHOT_GAP = 2.5;   // mínimo entre dos cortes de cámara (C5)
 export const END_GUARD = 0.5;      // ninguna acción termina en el último medio segundo
@@ -84,6 +89,10 @@ export function buildTimeline(spec: Stage3dSpec, words: WordTiming[] | null, dur
       const who = actorOf(action);
       if (who && action.do !== 'walk' && walkEnd.has(who)) start = Math.max(start, walkEnd.get(who)!);
       let end = start + actionSeconds(action);
+      if (action.do === 'stage' && PROGRESSIVE.has(action.name)) {
+        const nextBeat = bi + 1 < beatStarts.length ? beatStarts[bi + 1] : duration;
+        end = Math.max(end, Math.min(nextBeat - PROGRESSIVE_GAP, start + MAX_PROGRESSIVE));
+      }
       if (end > limit) {
         end = limit;
         start = Math.min(start, end - MIN_ACTION);

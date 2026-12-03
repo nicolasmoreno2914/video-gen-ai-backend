@@ -1,0 +1,19 @@
+{
+  "id": "excel-suma",
+  "title": "Sumar con =SUMA en Excel",
+  "narration": "Sumar una lista de gastos en Excel es muy sencillo. Primero escribe tus gastos: arriendo, mercado, transporte y servicios. Luego selecciona la celda donde quieres el total. Escribe igual, la palabra SUMA y, entre paréntesis, el rango de B2 a B5. Presiona Enter y listo: Excel suma todo por ti. Si cambias un valor, el total se actualiza solo.",
+  "spec": {
+    "stage": "spreadsheet",
+    "pattern": "steps",
+    "pieces": [
+      { "id": "titulo", "kind": "label", "spot": "sheet", "text": "Gastos del mes" }
+    ],
+    "beats": [
+      { "cue": "escribe tus gastos", "actions": [{ "do": "show", "target": "titulo" }, { "do": "stage", "name": "fill", "args": { "rows": [["Arriendo", 800000], ["Mercado", 450000], ["Transporte", 120000], ["Servicios", 180000]] } }] },
+      { "cue": "selecciona la celda", "actions": [{ "do": "shot", "name": "focus" }, { "do": "stage", "name": "select_cell", "args": { "cell": "B6" } }] },
+      { "cue": "escribe igual", "actions": [{ "do": "stage", "name": "type_formula", "args": { "text": "=SUMA(B2:B5)" } }] },
+      { "cue": "presiona enter", "actions": [{ "do": "stage", "name": "result", "args": { "cell": "B6", "value": 1550000 } }, { "do": "stamp", "text": "ENTER ↵", "tone": "neutral" }] },
+      { "cue": "se actualiza solo", "actions": [{ "do": "shot", "name": "wide" }, { "do": "stamp", "text": "¡LISTO!", "tone": "correct" }] }
+    ]
+  }
+}

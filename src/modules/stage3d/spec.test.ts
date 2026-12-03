@@ -78,7 +78,7 @@ test('ids únicos, lugares sin repetir y referencias válidas', () => {
   rejects((s) => { s.beats[0].actions[0].target = 'toalla'; }, /toalla/, /agua, jabon/);
   rejects((s) => { s.beats[0].actions[1].actor = 'agua'; }, /"agua"/, /actor/);
   rejects((s) => { s.beats[0].actions = [{ do: 'walk', actor: 'guia', to: 'pasillo' }]; }, /pasillo/, /lugar/);
-  rejects((s) => { s.beats[1].actions[1].name = 'drone'; }, /toma/, /wide, focus, over_shoulder/);
+  rejects((s) => { s.beats[1].actions[1].name = 'drone'; }, /toma/, /wide, focus, over_shoulder, left, right, two_shot, close/);
 });
 
 test('requisitos del patrón', () => {

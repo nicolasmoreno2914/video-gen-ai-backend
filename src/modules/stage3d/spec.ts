@@ -1,5 +1,5 @@
 import { normalizeToken } from '../slides/reveal-timing';
-import { PATTERN_DEFS, PATTERNS, PatternDef, PatternId } from './library/patterns';
+import { ALL_SHOTS, PATTERN_DEFS, PATTERNS, PatternDef, PatternId } from './library/patterns';
 import { ArgKind, SHEET_CELL, SHEET_MAX_ROWS, STAGE_DEFS, STAGES, StageDef, StageId } from './library/stages';
 
 // Guion 3D de una escena (tipo de video stage3d). La IA lo escribe en JSON; aquí se valida y se
@@ -188,8 +188,8 @@ function parseAction(raw: Record<string, unknown>, where: string, stage: StageDe
       return { do: d, target: str(raw.target, 30), as: pick(raw.as, ['correct', 'incorrect'] as const, `${where}: as`) };
     case 'shot': {
       const name = str(raw.name, 30);
-      if (!pattern.shots.includes(name)) {
-        throw new Stage3dSpecError(`${where}: la toma "${name}" no existe en el patrón ${pattern.id} (tomas: ${pattern.shots.join(', ')})`);
+      if (!(ALL_SHOTS as readonly string[]).includes(name)) {
+        throw new Stage3dSpecError(`${where}: la toma "${name}" no existe (tomas: ${ALL_SHOTS.join(', ')})`);
       }
       return { do: d, name };
     }
