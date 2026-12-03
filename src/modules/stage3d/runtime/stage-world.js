@@ -210,14 +210,28 @@
       pile.position.set(x + R + 0.75, 0.22, FRONT_Z - 0.9);
       pile.castShadow = true;
       scene.add(pile);
-      var patch = new THREE.Mesh(new THREE.CircleGeometry(R, 32, 0, Math.PI), kit.mat(GROUND_C[env.ground] || GROUND_C.grass));
-      patch.geometry.rotateX(-Math.PI / 2);
-      patch.position.set(x, 0.001, FRONT_Z);
+      // Tapa del hueco antes de cavar: superficie y cara del corte con el color de cada capa; al cavar se
+      // desvanece (el hoyo ya tiene su tamaño final y el montón de tierra crece)
+      var patch = new THREE.Group();
+      var top = new THREE.Mesh(new THREE.CircleGeometry(R * 1.01, 32, 0, Math.PI), own(GROUND_C[env.ground] || GROUND_C.grass, { transparent: true }));
+      top.geometry.rotateX(-Math.PI / 2);
+      top.position.y = 0.002;
+      patch.add(top);
+      env.layers.forEach(function (l, i) {
+        var yt = -i * th, yb = Math.max(-R, yt - th);
+        if (yb >= yt) return;
+        var sh = new THREE.Shape();
+        var n = 16, k;
+        for (k = 0; k <= n; k++) { var y1 = yt + ((yb - yt) * k) / n; if (k === 0) sh.moveTo(-Math.sqrt(Math.max(0, R * R - y1 * y1)) * 1.01, y1); else sh.lineTo(-Math.sqrt(Math.max(0, R * R - y1 * y1)) * 1.01, y1); }
+        for (k = n; k >= 0; k--) { var y2 = yt + ((yb - yt) * k) / n; sh.lineTo(Math.sqrt(Math.max(0, R * R - y2 * y2)) * 1.01, y2); }
+        sh.closePath();
+        var m = new THREE.Mesh(new THREE.ShapeGeometry(sh), own(LAYER_C[l], { transparent: true }));
+        m.position.z = 0.004;
+        patch.add(m);
+      });
+      patch.position.set(x, 0, FRONT_Z);
       scene.add(patch);
-      var patchFace = new THREE.Mesh(new THREE.CircleGeometry(R, 32, Math.PI, Math.PI), kit.mat(LAYER_C[env.layers[0]]));
-      patchFace.position.set(x, 0, FRONT_Z + 0.004);
-      scene.add(patchFace);
-      return { g: g, pile: pile, patch: patch, patchFace: patchFace, R: R, ta: ta, x: x, fills: [], liner: null, liquid: null };
+      return { g: g, pile: pile, patch: patch, R: R, ta: ta, x: x, fills: [], liner: null, liquid: null };
     }
 
     function segmentShape(R, yl) {
@@ -389,16 +403,9 @@
         var pit = features.pits[cell];
         var p = M.ease.inOut(M.track(t, pit.ta.start, pit.ta.end));
         pit.g.visible = p > 0.001;
-        pit.g.scale.setScalar(Math.max(0.001, p));
         pit.pile.scale.setScalar(Math.max(0.001, p));
-        // Antes de cavar, una tapa de terreno cubre el hueco; al cavar, se cierra en un anillo
         pit.patch.visible = p < 0.999;
-        pit.patchFace.visible = p < 0.001;
-        if (p > 0.001 && p < 0.999) {
-          var k = 'ring|' + pit.R + '|' + Math.round(p * 100);
-          if (!segCache[k]) { segCache[k] = new THREE.RingGeometry(pit.R * p, pit.R, 32, 1, 0, Math.PI); segCache[k].rotateX(-Math.PI / 2); }
-          pit.patch.geometry = segCache[k];
-        }
+        pit.patch.children.forEach(function (m) { m.material.opacity = 1 - p; });
         var f = 0, liquid = 'water';
         pit.fills.forEach(function (fl) { if (t >= fl.ta.start) { f = fl.level * M.ease.inOut(M.track(t, fl.ta.start, fl.ta.end)); liquid = fl.liquid; } });
         if (pit.liquid) { pit.g.remove(pit.liquid); pit.liquid = null; }
