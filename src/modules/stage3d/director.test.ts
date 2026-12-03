@@ -47,13 +47,14 @@ function fakeCall(spec: Array<unknown | Error>, pick: unknown = PICK): { call: J
 }
 
 /** Revisión simulada: devuelve problemas para los guiones que cumplen `bad`. */
-function fakeChecker(bad: (s: Stage3dSpec) => boolean = () => false): Stage3dChecker & { checked: Stage3dSpec[] } {
+function fakeChecker(bad: (s: Stage3dSpec) => boolean = () => false, kind: 'overlap' | 'clipped' = 'overlap'): Stage3dChecker & { checked: Stage3dSpec[] } {
   const checked: Stage3dSpec[] = [];
+  const detail = kind === 'overlap' ? 'la pieza "a" tapa a "b" (40 %)' : 'el texto "Seca bien" no cabe en su caja';
   return {
     checked,
     async check(spec) {
       checked.push(spec);
-      return { issues: bad(spec) ? [{ t: 2, kind: 'overlap', detail: 'la pieza "a" tapa a "b" (40 %)' }] : [], mosaic: 'JPEG', timeline: { duration: 10, actions: [], shots: [], speech: [] } };
+      return { issues: bad(spec) ? [{ t: 2, kind, detail }] : [], mosaic: 'JPEG', timeline: { duration: 10, actions: [], shots: [], speech: [] } };
     },
     async close() {},
   };
@@ -83,15 +84,22 @@ test('intento corregible: el segundo intento ve su guion anterior y el problema'
   assert.match(calls[2].user, /no aparece en la narración/);
 });
 
-test('problemas de distribución e ilustración inexistente vuelven a la IA', async () => {
+test('ilustración inexistente vuelve a la IA; una pieza encimada se acomoda sola (sin otro intento)', async () => {
   const noImg = { ...GOOD, pieces: GOOD.pieces.map((p) => (p.id === 'a' ? { ...p, image: 'unicornio volador azul' } : p)) };
   const { call, calls } = fakeCall([noImg, GOOD, GOOD]);
-  let n = 0;
-  const out = await run(call, fakeChecker(() => n++ === 0));
+  const out = await run(call, fakeChecker((s) => s.pieces.find((p) => p.id === 'a')?.spot === 'board_left'));
   assert.equal(out[1].mode, '3d');
-  assert.equal(out[1].attempts, 3);
+  assert.equal(out[1].attempts, 2);
   assert.match(calls[2].user, /no existe/);
-  assert.match(calls[3].user, /overlap/);
+  assert.notEqual(out[1].spec?.pieces.find((p) => p.id === 'a')?.spot, 'board_left');
+});
+
+test('un problema que no se puede acomodar (texto cortado) vuelve a la IA', async () => {
+  const { call, calls } = fakeCall([GOOD, GOOD]);
+  let n = 0;
+  const out = await run(call, fakeChecker(() => n++ === 0, 'clipped'));
+  assert.equal(out[1].attempts, 2);
+  assert.match(calls[2].user, /clipped/);
 });
 
 test('cifra inventada vuelve a la IA', async () => {

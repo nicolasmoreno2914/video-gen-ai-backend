@@ -1,0 +1,77 @@
+import { STAGE_DEFS } from './library/stages';
+import { Stage3dChecker } from './preview';
+import { resolveStage3dSpec, Stage3dSpec } from './spec';
+import { Stage3dIssue } from './layout-check';
+
+// Acomodador de distribución: corrige en código los problemas de una pieza que flota (etiqueta,
+// número o tarjeta en un lugar de piso) que tapa a otra o se sale del cuadro, moviéndola al lugar
+// libre más cercano del mismo tipo y volviendo a revisar. Medido en el set de prueba: las piezas
+// encimadas eran el fallo más común y ningún modelo de IA lo corrige bien (depende de la
+// perspectiva de la cámara). No toca tarjetas pegadas a superficies, actores ni objetos.
+
+const FLOAT_KINDS = new Set(['label', 'number', 'card']);
+const FIXABLE = new Set(['overlap', 'offscreen']);
+
+/** Pieza flotante culpable de un problema (la primera nombrada en el detalle). */
+function culprit(issue: Stage3dIssue): string | null {
+  if (!FIXABLE.has(issue.kind)) return null;
+  const m = /la pieza "([^"]+)"/.exec(issue.detail);
+  return m ? m[1] : null;
+}
+
+/** Lugares candidatos para mover una pieza: libres, del mismo tipo, del más cercano al más lejano. */
+export function candidateSpots(spec: Stage3dSpec, pieceId: string): string[] {
+  const st = STAGE_DEFS[spec.stage];
+  const piece = spec.pieces.find((p) => p.id === pieceId);
+  if (!piece) return [];
+  const taken = new Set(spec.pieces.map((p) => p.spot));
+  const underground = (s: string) => s.includes('-');
+  const free = st.spots.filter((s) => !taken.has(s) && !st.surfaces.includes(s) && s !== 'door' && underground(s) === underground(piece.spot));
+  const order = st.spots;
+  const dist = (s: string) => {
+    if (/^[A-G][1-4]$/.test(s) && /^[A-G][1-4]$/.test(piece.spot)) {
+      return Math.abs(s.charCodeAt(0) - piece.spot.charCodeAt(0)) + Math.abs(Number(s[1]) - Number(piece.spot[1])) * 0.8;
+    }
+    return Math.abs(order.indexOf(s) - order.indexOf(piece.spot));
+  };
+  return free.sort((a, b) => dist(a) - dist(b));
+}
+
+export interface LayoutFixResult {
+  spec: Stage3dSpec;
+  issues: Stage3dIssue[];
+  moves: string[];
+}
+
+/**
+ * Revisa y, mientras queden problemas que se puedan acomodar, mueve la pieza culpable al siguiente
+ * lugar candidato. Devuelve el mejor guion encontrado (el de menos problemas) y sus problemas.
+ */
+export async function autoFixLayout(spec: Stage3dSpec, narration: string, checker: Stage3dChecker, maxChecks = 8): Promise<LayoutFixResult> {
+  let current = spec;
+  let { issues } = await checker.check(current, narration);
+  let best: LayoutFixResult = { spec: current, issues, moves: [] };
+  const moves: string[] = [];
+  const tried = new Map<string, Set<string>>();
+  for (let n = 1; n < maxChecks && issues.length; n++) {
+    const id = issues.map(culprit).find((x): x is string => !!x && FLOAT_KINDS.has(current.pieces.find((p) => p.id === x)?.kind ?? ''));
+    if (!id) break;
+    const piece = current.pieces.find((p) => p.id === id)!;
+    const seen = tried.get(id) ?? new Set([piece.spot]);
+    tried.set(id, seen);
+    const next = candidateSpots(current, id).find((s) => !seen.has(s));
+    if (!next) break;
+    seen.add(next);
+    // Se vuelve a validar el guion con el lugar nuevo (las reglas de visibilidad no cambian)
+    const raw = { ...current, pieces: current.pieces.map((p) => (p.id === id ? { ...p, spot: next } : p)) };
+    try {
+      current = resolveStage3dSpec(raw, narration);
+    } catch {
+      continue;
+    }
+    moves.push(`"${id}": ${piece.spot} → ${next}`);
+    ({ issues } = await checker.check(current, narration));
+    if (issues.length < best.issues.length) best = { spec: current, issues, moves: [...moves] };
+  }
+  return best;
+}

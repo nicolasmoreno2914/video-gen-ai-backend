@@ -5,6 +5,7 @@ import { PATTERN_DEFS, PatternId, PATTERNS } from './library/patterns';
 import { STAGES, StageId } from './library/stages';
 import { checkStage3dNumbers } from './numbers';
 import { repairStage3dRaw } from './repair';
+import { autoFixLayout } from './layout-fix';
 import { Stage3dChecker } from './preview';
 import { stage3dDirectorPrompt, stage3dSpecPrompt } from './prompt';
 import { buildSimpleStage3d } from './simple';
@@ -178,12 +179,18 @@ export async function directStage3dScenes(scenes: Stage3dSceneInput[], opts: Sta
         if (fixes.length) logger.log(`[Stage3dDirector] [${jobId}] Escena ${p.scene.scene_order}: acomodado ${fixes.join('; ')}`);
         lastRaw = JSON.stringify(raw);
         fixImages(raw, p.sceneImage);
-        const spec = resolveStage3dSpec(raw, narration);
-        checkStage3dNumbers(spec, narration);
-        const { issues, mosaic } = await opts.checker.check(spec, narration, { mosaic: !!opts.vision });
+        const parsed = resolveStage3dSpec(raw, narration);
+        checkStage3dNumbers(parsed, narration);
+        // Distribución: lo que se pueda acomodar en código (piezas flotantes encimadas o fuera de
+        // cuadro) se acomoda; lo demás vuelve a la IA
+        const fixed = await autoFixLayout(parsed, narration, opts.checker);
+        if (fixed.moves.length) logger.log(`[Stage3dDirector] [${jobId}] Escena ${p.scene.scene_order}: distribución acomodada ${fixed.moves.join('; ')}`);
+        const issues = fixed.issues;
         if (issues.length) {
           throw new Stage3dSpecError(issues.slice(0, 6).map((i) => `${i.kind} en t=${i.t.toFixed(1)} s: ${i.detail}`).join('; '));
         }
+        const spec = fixed.spec;
+        const mosaic = opts.vision ? (await opts.checker.check(spec, narration, { mosaic: true })).mosaic : null;
         // (Sin mosaico —falló la captura— se acepta sin revisión visual: ya pasó la distribución)
         if (opts.vision && mosaic) {
           const verdict = await opts.vision(mosaic, `${VISION_PROMPT}\n\nTÍTULO: ${p.scene.title}\nNARRACIÓN: ${narration}`)
