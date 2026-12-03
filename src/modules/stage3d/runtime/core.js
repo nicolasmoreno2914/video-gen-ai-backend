@@ -199,7 +199,9 @@
     var overlay = S3D.overlay ? S3D.overlay.create(ctx) : null;
     var acts = cfg.timeline.actions;
 
-    function seek(t) {
+    // seek(t, { draw: false }): actualiza cámara, piezas y capa HTML sin dibujar WebGL. Lo usa la
+    // revisión de distribución en el servidor (sin GPU, dibujar por CPU tarda >1 s por cuadro).
+    function seek(t, opts) {
       if (!isFinite(t)) t = cfg.timeline.duration;
       t = clamp(t, 0, cfg.timeline.duration);
       var cam = cameraAt(t, cfg, stage);
@@ -239,7 +241,7 @@
       });
       if (stage.seek) stage.seek(t, acts);
       scene.updateMatrixWorld();
-      renderer.render(scene, camera);
+      if (!opts || opts.draw !== false) renderer.render(scene, camera);
       if (overlay) overlay.seek(t, acts);
     }
 

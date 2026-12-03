@@ -132,7 +132,12 @@ const IN_PAGE = `(${String.raw`(cfg) => {
   return issues;
 }`})`;
 
-export async function checkStage3dLayout(page: Page, timeline: Stage3dTimeline): Promise<Stage3dIssue[]> {
+/**
+ * `draw: false` (predeterminado) revisa sin dibujar WebGL: las posiciones salen de la cámara y de las
+ * cajas 3D, no de los píxeles, así que el resultado es el mismo y no hace falta GPU.
+ */
+export async function checkStage3dLayout(page: Page, timeline: Stage3dTimeline, opts: { draw?: boolean } = {}): Promise<Stage3dIssue[]> {
+  const draw = opts.draw ?? false;
   const out: Stage3dIssue[] = [];
   const seen = new Set<string>();
   for (const t of checkTimes(timeline)) {
@@ -140,7 +145,7 @@ export async function checkStage3dLayout(page: Page, timeline: Stage3dTimeline):
     let shot = timeline.shots[0];
     for (const s of timeline.shots) if (s.start <= t) shot = s;
     const wide = shot.name === 'wide' && (shot.start === 0 || t >= shot.start + 1.8);
-    await page.evaluate((x: number) => (window as any).__anim.seek(x), t);
+    await page.evaluate((x: number, d: boolean) => (window as any).__anim.seek(x, { draw: d }), t, draw);
     const found = (await page.evaluate(`${IN_PAGE}(${JSON.stringify({ safe: SAFE, subBand: SUB_BAND, overlap: OVERLAP, minPx: MIN_TEXT_PX, wide })})`)) as Array<{ kind: Stage3dIssueKind; detail: string }>;
     for (const f of found) {
       // El mismo problema en varios instantes se informa una vez (en el primero)

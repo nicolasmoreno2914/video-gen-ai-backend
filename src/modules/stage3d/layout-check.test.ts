@@ -114,3 +114,43 @@ test('dato de la hoja debajo de la franja de subtítulos → offscreen', async (
   }, 'uno dos tres', 16);
   assert.ok(issues.some((i) => i.kind === 'offscreen' && /debajo de los subtítulos/.test(i.detail)), kinds(issues));
 });
+
+test('sin dibujar WebGL la revisión da exactamente lo mismo (5 escenas de referencia + una con problemas)', async () => {
+  const fs = await import('fs');
+  const path = await import('path');
+  const { fakeWordTimings } = await import('./estimated-timings');
+  const dir = path.join(__dirname, '..', '..', '..', 'tools', 'stage3d', 'scenes');
+  const scenes: Array<{ spec: unknown; narration: string }> = fs.readdirSync(dir)
+    .filter((f) => f.endsWith('.json') && !f.endsWith('.classic.json'))
+    .map((f) => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')));
+  // Una escena con problemas a propósito: etiqueta flotante encima del escritorio y texto largo
+  scenes.push({ narration: 'Mira el escritorio y la silla de la oficina con cuidado.', spec: {
+    stage: 'office', pattern: 'steps',
+    pieces: [
+      { id: 'a', kind: 'label', spot: 'desk', text: 'Escritorio de trabajo' },
+      { id: 'b', kind: 'label', spot: 'chair', text: 'Silla ergonómica nueva' },
+      { id: 'c', kind: 'card', spot: 'screen', text: 'Una tarjeta con un texto bastante largo para ver si cabe bien en la pantalla' },
+    ],
+    beats: [
+      { cue: 'Mira el escritorio', actions: [{ do: 'show', target: 'a' }, { do: 'show', target: 'c' }] },
+      { cue: 'la silla', actions: [{ do: 'show', target: 'b' }, { do: 'shot', name: 'focus' }] },
+      { cue: 'con cuidado', actions: [{ do: 'highlight', target: 'b' }] },
+    ],
+  } });
+  let withIssues = 0;
+  for (const s of scenes) {
+    const spec = resolveStage3dSpec(s.spec, s.narration);
+    const { words, duration } = fakeWordTimings(s.narration);
+    const tl = buildTimeline(spec, words, duration);
+    const page = await openStage3dPage(browser, buildStage3dTemplate(spec, tl, { brand: BRAND, images: {} }));
+    try {
+      const drawn = await checkStage3dLayout(page, tl, { draw: true });
+      const fast = await checkStage3dLayout(page, tl, { draw: false });
+      assert.deepEqual(fast, drawn, s.narration.slice(0, 40));
+      if (drawn.length) withIssues++;
+    } finally {
+      await page.close();
+    }
+  }
+  assert.ok(withIssues >= 1, 'la escena con problemas debe tener problemas (si no, la prueba no compara nada)');
+});

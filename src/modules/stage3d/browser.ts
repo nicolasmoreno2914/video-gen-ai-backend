@@ -4,7 +4,8 @@ import * as path from 'path';
 import * as puppeteer from 'puppeteer';
 
 // Chrome sin pantalla con WebGL por GPU.
-// - Linux con NVIDIA (Modal): ANGLE sobre EGL (medido: 0,10 s/fotograma en T4; Vulkan se colgaba).
+// - Linux con NVIDIA: ANGLE sobre EGL (medido: 0,10 s/fotograma en T4; Vulkan se colgaba).
+// - Linux sin GPU (servidor): SwiftShader, solo para revisar distribución sin dibujar.
 // - macOS: ANGLE sobre Metal (GPU del Mac).
 // pipe:true en vez de websocket (el websocket falla dentro del sandbox local).
 // En macOS se usa el Chrome instalado: el de Puppeteer (121) se cierra al arrancar en el sandbox local.
@@ -18,11 +19,19 @@ function chromePath(): string | undefined {
   return undefined;
 }
 
-export function stage3dChromeArgs(platform: NodeJS.Platform = process.platform): string[] {
-  const gpu = platform === 'darwin'
-    ? ['--use-angle=metal', '--ignore-gpu-blocklist']
-    : ['--use-gl=angle', '--use-angle=gl-egl', '--ignore-gpu-blocklist', '--enable-gpu'];
-  return ['--no-sandbox', '--disable-dev-shm-usage', '--hide-scrollbars', ...gpu];
+/**
+ * STAGE3D_GL elige cómo dibuja WebGL: `metal` (Mac, predeterminado allí), `egl` (Linux con NVIDIA) o
+ * `swiftshader` (CPU; predeterminado en Linux: el servidor de Videogen no tiene GPU y solo revisa
+ * distribución sin dibujar — el dibujo de verdad se hace en Modal).
+ */
+export function stage3dChromeArgs(platform: NodeJS.Platform = process.platform, gl = process.env.STAGE3D_GL): string[] {
+  const mode = gl || (platform === 'darwin' ? 'metal' : 'swiftshader');
+  const flags: Record<string, string[]> = {
+    metal: ['--use-angle=metal', '--ignore-gpu-blocklist'],
+    egl: ['--use-gl=angle', '--use-angle=gl-egl', '--ignore-gpu-blocklist', '--enable-gpu'],
+    swiftshader: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
+  };
+  return ['--no-sandbox', '--disable-dev-shm-usage', '--hide-scrollbars', ...(flags[mode] ?? flags.swiftshader)];
 }
 
 export async function launchStage3dBrowser(): Promise<puppeteer.Browser> {
