@@ -189,6 +189,7 @@
           obj.position.set(spot.pos[0], spot.pos[1], spot.pos[2]);
           if (spot.yaw) obj.rotation.y = spot.yaw;
           obj.userData.baseScale = obj.scale.x;
+          obj.userData.pieceId = p.id;
           scene.add(obj);
           props[p.id] = obj;
         }

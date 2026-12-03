@@ -5,6 +5,7 @@ import type { Browser } from 'puppeteer';
 import { buildSubtitleCues } from '../../src/modules/renderer/subtitles';
 import { normalizeToken, WordTiming } from '../../src/modules/slides/reveal-timing';
 import { launchStage3dBrowser, openStage3dPage, webglRenderer } from '../../src/modules/stage3d/browser';
+import { checkStage3dLayout, Stage3dIssue } from '../../src/modules/stage3d/layout-check';
 import { resolveStage3dSpec, Stage3dSpec } from '../../src/modules/stage3d/spec';
 import { buildStage3dTemplate, resolveImages } from '../../src/modules/stage3d/template';
 import { buildTimeline, MIN_SHOT_GAP, Stage3dTimeline } from '../../src/modules/stage3d/timing';
@@ -25,6 +26,8 @@ export interface SceneReport {
   id: string;
   duration: number;
   renderer: string;
+  /** C1 y C2: problemas de distribución (fuera de cuadro, encimado, cortado, letra pequeña). */
+  layout: Stage3dIssue[];
   /** C3: desfase (s) de cada beat respecto de su frase (−0,30 … +0,10). */
   sync: Array<{ cue: string; delta: number | null; ok: boolean }>;
   /** C4: mismas imágenes al repetir seek. */
@@ -33,7 +36,7 @@ export interface SceneReport {
   minShotGap: number | null;
   /** C7: segundos por fotograma del render local. */
   secondsPerFrame: number | null;
-  pass: Record<'C3' | 'C4' | 'C5' | 'C7', boolean>;
+  pass: Record<'C1' | 'C2' | 'C3' | 'C4' | 'C5' | 'C7', boolean>;
 }
 
 /** Inicio de la primera palabra de la frase (para medir la sincronía). */
@@ -85,6 +88,7 @@ export async function benchScene(browser: Browser, scene: BenchScene, outDir: st
 
   const probe = await openStage3dPage(browser, html);
   const renderer = await webglRenderer(probe);
+  const layout = await checkStage3dLayout(probe, tl);
   await probe.close();
 
   let spf: number | null = null;
@@ -99,8 +103,10 @@ export async function benchScene(browser: Browser, scene: BenchScene, outDir: st
   const minShotGap = gaps.length ? Math.round(Math.min(...gaps) * 100) / 100 : null;
   const det = await deterministic(browser, html, duration);
   return {
-    id: scene.id + suffix, duration, renderer, sync, deterministic: det, minShotGap, secondsPerFrame: spf,
+    id: scene.id + suffix, duration, renderer, layout, sync, deterministic: det, minShotGap, secondsPerFrame: spf,
     pass: {
+      C1: !layout.some((i) => i.kind !== 'too_small'),
+      C2: !layout.some((i) => i.kind === 'too_small'),
       C3: sync.every((s) => s.ok),
       C4: det,
       C5: minShotGap == null || minShotGap >= MIN_SHOT_GAP - 1e-6,
@@ -127,6 +133,7 @@ if (require.main === module) {
         const r = await benchScene(browser, scene, outDir, { video, seed });
         reports.push(r);
         console.log(`${r.id}: ${Object.entries(r.pass).map(([k, v]) => `${k} ${v ? 'OK' : 'FALLA'}`).join(' · ')} · ${r.secondsPerFrame ?? '-'} s/fotograma`);
+        for (const i of r.layout) console.log(`   t=${i.t} ${i.kind}: ${i.detail}`);
       }
     } finally {
       await browser.close();

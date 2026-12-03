@@ -17,10 +17,11 @@
   var COLS = 4;
   var ROWS = 8;
   var HEAD_W = 0.42;
-  var COL_W = 1.0;
+  var COL_WS = [1.36, 0.88, 0.88, 0.88];   // A más ancha: ahí van los nombres
+  function colX(c) { var x = HEAD_W; for (var k = 0; k < c - 1; k++) x += COL_WS[k]; return x; } // borde izquierdo de la columna c (1..4)
   var ROW_H = 0.33;
   var BAR_H = 0.4;           // barra de fórmulas
-  var SHEET_W = HEAD_W + COLS * COL_W;
+  var SHEET_W = HEAD_W + COL_WS.reduce(function (a, b) { return a + b; }, 0);
   var SHEET_H = ROW_H * (ROWS + 1);
   var TILT = 0.12;           // rad hacia atrás
   var ORIGIN = { x: 0, y: 0.35, z: -1.2 };      // centro inferior de la hoja
@@ -58,14 +59,14 @@
 
     // Losetas: cabeceras grises, celdas blancas; centro de cada celda en coordenadas locales
     function cellCenter(c, r) { // c: 0 = cabecera de fila, 1..4 = A..D ; r: 0 = cabecera, 1..8
-      var x = c === 0 ? px0 + HEAD_W / 2 : px0 + HEAD_W + (c - 1) * COL_W + COL_W / 2;
+      var x = c === 0 ? px0 + HEAD_W / 2 : px0 + colX(c) + COL_WS[c - 1] / 2;
       var y = SHEET_H - (r + 0.5) * ROW_H;
       return [x, y];
     }
     var tiles = {};
     for (var r = 0; r <= ROWS; r++) {
       for (var c = 0; c <= COLS; c++) {
-        var w = c === 0 ? HEAD_W : COL_W;
+        var w = c === 0 ? HEAD_W : COL_WS[c - 1];
         var head = r === 0 || c === 0;
         var tile = kit.box(w - 0.025, ROW_H - 0.025, 0.04, head ? '#E5E7EB' : '#FFFFFF', null);
         var cc = cellCenter(c, r);
@@ -95,9 +96,10 @@
       sel.position.set(cc[0], cc[1], 0.06);
       sel.children.forEach(function (m) {
         var e = m.userData.edge;
-        var sx = e[2] === 1 ? COL_W : 0.05, sy = e[3] === 1 ? ROW_H : 0.05;
+        var cw = COL_WS[c - 1];
+        var sx = e[2] === 1 ? cw : 0.05, sy = e[3] === 1 ? ROW_H : 0.05;
         m.scale.set(sx, sy, 1);
-        m.position.set(e[0] * COL_W, e[1] * ROW_H, 0);
+        m.position.set(e[0] * cw, e[1] * ROW_H, 0);
       });
     }
 
@@ -158,10 +160,10 @@
         var d = document.createElement('div');
         var head2 = rr === 0 || c2 === 0;
         d.className = 'ss-cell' + (head2 ? ' ss-head' : '') + (c2 >= 2 ? ' ss-num' : '');
-        var x0 = c2 === 0 ? 0 : HEAD_W + (c2 - 1) * COL_W;
+        var x0 = c2 === 0 ? 0 : colX(c2);
         d.style.left = Math.round(x0 * PX) + 'px';
         d.style.top = Math.round(rr * ROW_H * PX) + 'px';
-        d.style.width = Math.round((c2 === 0 ? HEAD_W : COL_W) * PX) + 'px';
+        d.style.width = Math.round((c2 === 0 ? HEAD_W : COL_WS[c2 - 1]) * PX) + 'px';
         d.style.height = Math.round(ROW_H * PX) + 'px';
         if (rr === 0 && c2 > 0) d.textContent = String.fromCharCode(64 + c2);
         if (c2 === 0 && rr > 0) d.textContent = String(rr);

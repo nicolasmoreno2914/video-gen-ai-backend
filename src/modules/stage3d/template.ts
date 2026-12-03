@@ -75,7 +75,7 @@ html,body{width:1920px;height:1080px;overflow:hidden;background:#000}
   justify-content:center;font:900 44px 'Nunito',sans-serif;color:#fff;transform:scale(0)}
 .ov-badge-correct{background:#16A34A}.ov-badge-incorrect{background:#DC2626}
 .ov-chalk .ov-chalk-text{width:100%;height:100%;display:flex;align-items:center;justify-content:center;
-  font-family:'Caveat',cursive;font-weight:700;font-size:72px;color:rgba(248,250,252,.93);white-space:nowrap;
+  font-family:'Caveat',cursive;font-weight:700;font-size:62px;line-height:1;color:rgba(248,250,252,.93);white-space:nowrap;
   text-shadow:0 0 2px rgba(255,255,255,.35)}
 .ov-screen .ov-screen-text{width:100%;height:100%;display:flex;align-items:center;justify-content:center;
   background:rgba(15,23,42,.85);border-radius:10px;font:700 34px 'Inter',sans-serif;color:#E2E8F0;white-space:nowrap}
@@ -84,7 +84,7 @@ html,body{width:1920px;height:1080px;overflow:hidden;background:#000}
   white-space:nowrap;overflow:hidden}
 .ss-num{justify-content:flex-end;font-variant-numeric:tabular-nums}
 .ss-head{justify-content:center;color:#6B7280;font-weight:700;font-size:30px}
-.ss-typing{color:#15803D;justify-content:flex-start}
+.ss-typing{color:#15803D;justify-content:flex-start;overflow:visible;z-index:2}
 .ss-total{font-weight:900}
 .ss-bar{display:flex;align-items:center;gap:22px;padding:0 22px;font:600 40px 'Inter',sans-serif;color:#111827;visibility:visible}
 .ss-fx{font-style:italic;color:#6B7280;font-weight:700;padding-right:18px;border-right:3px solid #E5E7EB}
@@ -92,7 +92,7 @@ html,body{width:1920px;height:1080px;overflow:hidden;background:#000}
 .ss-names{display:flex;visibility:visible}
 .ss-name{display:flex;align-items:center;justify-content:center;font:700 28px 'Inter',sans-serif;color:#1F2937;
   border-top:8px solid;background:rgba(255,255,255,.9);margin:0 6px;border-radius:0 0 10px 10px;white-space:nowrap;overflow:hidden}
-.ov-stamp{position:absolute;right:90px;top:40px;padding:10px 40px;border:7px solid var(--tone,#14161A);border-radius:20px;
+.ov-stamp{position:absolute;right:130px;top:80px;padding:10px 40px;border:7px solid var(--tone,#14161A);border-radius:20px;
   background:rgba(255,255,255,.94);color:var(--tone,#14161A);font:900 64px 'Nunito',sans-serif;letter-spacing:2px;
   white-space:nowrap;visibility:hidden;transform-origin:50% 50%;box-shadow:0 12px 30px rgba(0,0,0,.25)}
 `;
