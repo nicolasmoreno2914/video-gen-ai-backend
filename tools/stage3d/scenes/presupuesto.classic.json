@@ -1,0 +1,16 @@
+{
+  "scenario": "canvas",
+  "elements": [
+    { "id": "vivienda", "type": "illustration", "asset": "house", "at": "B3", "size": "l", "label": "Vivienda" },
+    { "id": "comida", "type": "illustration", "asset": "shopping cart", "at": "E3", "size": "m", "label": "Comida" },
+    { "id": "ahorro", "type": "illustration", "asset": "money bag", "at": "K3", "size": "m", "label": "Ahorro" },
+    { "id": "pct", "type": "number", "value": 0, "suffix": " %", "at": "B5", "size": "l" },
+    { "id": "nota", "type": "text", "text": "Tu protección para el futuro", "at": "H5", "width": 4, "style": "body" }
+  ],
+  "beats": [
+    { "cue": "anota tus gastos principales", "actions": [{ "do": "appear", "target": "vivienda" }, { "do": "appear", "target": "comida" }] },
+    { "cue": "la barra más alta", "actions": [{ "do": "appear", "target": "pct" }, { "do": "count", "target": "pct", "to": 45 }, { "do": "highlight", "target": "vivienda" }] },
+    { "cue": "el ahorro", "actions": [{ "do": "appear", "target": "ahorro" }, { "do": "appear", "target": "nota" }] },
+    { "cue": "decidir mejor", "actions": [{ "do": "mark", "target": "ahorro", "as": "correct" }] }
+  ]
+}

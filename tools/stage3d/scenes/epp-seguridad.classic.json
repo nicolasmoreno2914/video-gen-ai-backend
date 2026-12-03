@@ -1,0 +1,16 @@
+{
+  "scenario": "canvas",
+  "elements": [
+    { "id": "casco", "type": "illustration", "asset": "rescue worker helmet", "at": "B3", "size": "l", "label": "Casco" },
+    { "id": "chaleco", "type": "illustration", "asset": "safety vest", "at": "E3", "size": "l", "label": "Chaleco reflectivo" },
+    { "id": "guantes", "type": "illustration", "asset": "gloves", "at": "H3", "size": "l", "label": "Guantes" },
+    { "id": "revisa", "type": "illustration", "asset": "magnifying glass tilted left", "at": "K3", "size": "m", "label": "Revísalo siempre" }
+  ],
+  "beats": [
+    { "cue": "se pone el casco", "actions": [{ "do": "appear", "target": "casco" }] },
+    { "cue": "el chaleco reflectivo", "actions": [{ "do": "appear", "target": "chaleco" }] },
+    { "cue": "por último los guantes", "actions": [{ "do": "appear", "target": "guantes" }] },
+    { "cue": "listo para trabajar", "actions": [{ "do": "mark", "target": "guantes", "as": "correct" }] },
+    { "cue": "en buen estado", "actions": [{ "do": "appear", "target": "revisa" }] }
+  ]
+}

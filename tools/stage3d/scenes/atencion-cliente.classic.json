@@ -1,0 +1,16 @@
+{
+  "scenario": "versus",
+  "panels": { "left": { "title": "Así no", "tone": "incorrect" }, "right": { "title": "Así sí", "tone": "correct" } },
+  "elements": [
+    { "id": "mal", "type": "illustration", "asset": "face with rolling eyes", "at": "C3", "size": "l", "label": "Ignorar al cliente" },
+    { "id": "bien", "type": "illustration", "asset": "waving hand", "at": "I3", "size": "l", "label": "Saludar y sonreír" },
+    { "id": "escucha", "type": "illustration", "asset": "ear", "at": "J5", "size": "m", "label": "Escuchar" }
+  ],
+  "beats": [
+    { "cue": "no la saluda", "actions": [{ "do": "appear", "target": "mal" }] },
+    { "cue": "no debemos hacer", "actions": [{ "do": "mark", "target": "mal", "as": "incorrect" }] },
+    { "cue": "levanta la mirada", "actions": [{ "do": "appear", "target": "bien" }] },
+    { "cue": "escucha su pregunta", "actions": [{ "do": "appear", "target": "escucha" }] },
+    { "cue": "se construye la confianza", "actions": [{ "do": "mark", "target": "bien", "as": "correct" }] }
+  ]
+}

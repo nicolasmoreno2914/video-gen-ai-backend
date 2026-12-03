@@ -92,6 +92,10 @@ const IN_PAGE = `(${String.raw`(cfg) => {
       issues.push({ kind: 'clipped', detail: 'el texto "' + el.textContent.trim().slice(0, 40) + '" no cabe en su caja' });
     }
     const r = el.getBoundingClientRect();
+    // Texto pegado al 3D que cae debajo de la franja de subtítulos: los subtítulos lo taparían
+    if (!host.classList.contains('ov-float') && r.bottom > safe.y1 && r.top < H && inter(r, { left: 0, top: safe.y1, right: W, bottom: H }) > 0.3 * area(r)) {
+      issues.push({ kind: 'offscreen', detail: 'el texto "' + el.textContent.trim().slice(0, 40) + '" queda debajo de los subtítulos' });
+    }
     if (!el.offsetHeight) return;
     const scale = r.height / el.offsetHeight;
     const px = parseFloat(getComputedStyle(el).fontSize) * scale;

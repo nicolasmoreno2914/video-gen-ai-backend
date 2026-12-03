@@ -102,3 +102,15 @@ test('toma muy abierta sobre la hoja → too_small', async () => {
   }, 'uno dos tres', 16);
   assert.ok(issues.some((i) => i.kind === 'too_small' && /Arriendo/.test(i.detail)), kinds(issues));
 });
+
+test('dato de la hoja debajo de la franja de subtítulos → offscreen', async () => {
+  const issues = await check({
+    stage: 'spreadsheet', pattern: 'steps', pieces: [],
+    beats: [
+      { cue: 'uno', actions: [{ do: 'stage', name: 'fill', args: { rows: [['a', 1], ['b', 2], ['c', 3], ['d', 4], ['e', 5], ['f', 6]] } }] },
+      { cue: 'dos', actions: [{ do: 'shot', name: 'focus' }, { do: 'stage', name: 'select_cell', args: { cell: 'B8' } }] },
+      { cue: 'tres', actions: [{ do: 'stage', name: 'result', args: { cell: 'B8', value: 21 } }] },
+    ],
+  }, 'uno dos tres', 16);
+  assert.ok(issues.some((i) => i.kind === 'offscreen' && /debajo de los subtítulos/.test(i.detail)), kinds(issues));
+});

@@ -1,0 +1,16 @@
+{
+  "scenario": "canvas",
+  "elements": [
+    { "id": "gastos", "type": "text", "text": "Arriendo, mercado, transporte, servicios", "at": "B2", "width": 5, "style": "body" },
+    { "id": "celda", "type": "illustration", "asset": "laptop", "at": "C4", "size": "l", "label": "Celda B6" },
+    { "id": "formula", "type": "text", "text": "=SUMA(B2:B5)", "at": "H2", "width": 4, "style": "title" },
+    { "id": "total", "type": "number", "value": 0, "prefix": "$", "at": "I4", "size": "l" }
+  ],
+  "beats": [
+    { "cue": "escribe tus gastos", "actions": [{ "do": "appear", "target": "gastos" }] },
+    { "cue": "selecciona la celda", "actions": [{ "do": "appear", "target": "celda" }] },
+    { "cue": "escribe igual", "actions": [{ "do": "appear", "target": "formula" }, { "do": "connect", "from": "celda", "to": "formula" }] },
+    { "cue": "presiona enter", "actions": [{ "do": "appear", "target": "total" }, { "do": "count", "target": "total", "to": 1550000 }] },
+    { "cue": "se actualiza solo", "actions": [{ "do": "mark", "target": "total", "as": "correct" }] }
+  ]
+}

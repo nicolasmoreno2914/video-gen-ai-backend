@@ -53,7 +53,8 @@
         : kind === 'ball' ? new THREE.IcosahedronGeometry(size * 0.6, 1) : new THREE.ConeGeometry(size * 0.6, size * 1.2, 6);
       var m = new THREE.Mesh(geo, kit.mat(col));
       var side = k % 2 === 0 ? -1 : 1;
-      m.position.set(side * (3.4 + rand() * 4.5), size * 0.5 + rand() * 2.2, -4.5 - rand() * 4);
+      // Lejos del gráfico (x 4–9): a la izquierda de la hoja o pasado el gráfico
+      m.position.set(side < 0 ? -3.6 - rand() * 4.5 : 9.8 + rand() * 3, size * 0.5 + rand() * 2.2, -4.5 - rand() * 4);
       m.rotation.set(rand() * 0.6, rand() * Math.PI, 0);
       m.castShadow = true;
       scene.add(m);
@@ -212,7 +213,7 @@
     var cy = ORIGIN.y + (SHEET_H + BAR_H + TITLE_H) / 2;
     var shots = {
       wide: { pos: [0, cy + 0.25, 4.6], look: [0, cy, ORIGIN.z], fov: 46 },
-      focus: { pos: [0, cy + 0.4, 2.6], look: [0, cy + 0.1, ORIGIN.z], fov: 44 },
+      focus: { pos: [0, cy + 0.1, 2.9], look: [0, cy - 0.15, ORIGIN.z], fov: 44 },
       over_shoulder: { pos: [2.5, cy + 0.5, 2.4], look: [-0.3, cy - 0.1, ORIGIN.z], fov: 44 },
       left: { pos: [-1.0, cy, 2.1], look: [-1.0, cy - 0.2, ORIGIN.z], fov: 42 },
       right: { pos: [chartCx + 0.2, 2.0, 3.9], look: [chartCx + 0.2, 1.2, CHART.z], fov: 48 },
