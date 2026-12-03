@@ -1,0 +1,222 @@
+[
+ {
+  "scene_order": 1,
+  "topic": "salud",
+  "title": "Cómo tomar la presión arterial",
+  "narration": "Para tomar la presión en casa, siéntate y descansa cinco minutos antes de empezar. Apoya el brazo sobre una mesa, a la altura del corazón. Coloca el brazalete dos dedos por encima del codo y presiona el botón. No hables ni te muevas mientras mide. Anota el resultado con la fecha y la hora, y repite la medición al día siguiente a la misma hora.",
+  "on_screen_text": [
+   "Descansa 5 minutos",
+   "Brazo a la altura del corazón",
+   "Anota fecha y hora"
+  ]
+ },
+ {
+  "scene_order": 2,
+  "topic": "finanzas",
+  "title": "La regla 50/30/20",
+  "narration": "Una forma sencilla de organizar tu sueldo es la regla 50, 30, 20. El 50 % va a lo necesario: arriendo, comida y transporte. El 30 % es para tus gustos, como salir o comprar ropa. Y el 20 % se ahorra o se usa para pagar deudas. Si ganas 2.000.000 de pesos, ahorrarías 400.000 cada mes.",
+  "on_screen_text": [
+   "50 % necesidades",
+   "30 % gustos",
+   "20 % ahorro"
+  ]
+ },
+ {
+  "scene_order": 3,
+  "topic": "excel",
+  "title": "Promedio de notas en Excel",
+  "narration": "Vamos a calcular el promedio de notas de un estudiante. Escribe las materias en la columna A y las notas en la columna B. Luego haz clic en la celda vacía debajo de la última nota. Escribe igual, promedio, y abre paréntesis. Selecciona las notas, cierra el paréntesis y presiona Enter. Excel calcula el promedio por ti.",
+  "on_screen_text": [
+   "Materias y notas",
+   "=PROMEDIO()",
+   "Enter"
+  ]
+ },
+ {
+  "scene_order": 4,
+  "topic": "seguridad",
+  "title": "Antes de usar una escalera",
+  "narration": "Antes de subir a una escalera, revísala con cuidado. Mira que los peldaños no estén rotos ni resbalosos. Ábrela por completo y asegúrate de que las patas queden firmes en el piso. Nunca te pares en el último escalón. Y si vas a trabajar alto, pide a un compañero que sostenga la escalera mientras subes.",
+  "on_screen_text": [
+   "Revisa los peldaños",
+   "Patas firmes",
+   "Nunca en el último escalón"
+  ]
+ },
+ {
+  "scene_order": 5,
+  "topic": "atencion",
+  "title": "Responder a un cliente molesto",
+  "narration": "Cuando un cliente llega molesto, lo primero es escucharlo sin interrumpir. Míralo a los ojos y deja que termine. Un error común es responder a la defensiva o decir que no es tu culpa. En cambio, reconoce su molestia con calma: entiendo que esto le incomoda. Luego ofrece una solución concreta y dile cuándo la tendrá.",
+  "on_screen_text": [
+   "Escucha sin interrumpir",
+   "Reconoce su molestia",
+   "Ofrece una solución"
+  ]
+ },
+ {
+  "scene_order": 6,
+  "topic": "cocina",
+  "title": "Lavar frutas y verduras",
+  "narration": "Las frutas y verduras pueden traer tierra, bacterias y restos de químicos. Primero lávate las manos. Luego pasa cada pieza bajo el chorro de agua y frótala con las manos o con un cepillo limpio. Las hojas, como la lechuga, se lavan una por una. Por último sécalas con una toalla de papel antes de guardarlas.",
+  "on_screen_text": [
+   "Lávate las manos",
+   "Frota bajo el agua",
+   "Seca antes de guardar"
+  ]
+ },
+ {
+  "scene_order": 7,
+  "topic": "ventas",
+  "title": "Las partes de un buen saludo de venta",
+  "narration": "Un buen saludo de venta tiene tres partes. Primero, el saludo con una sonrisa y el nombre del cliente si lo conoces. Segundo, una pregunta abierta para entender qué necesita, por ejemplo: qué está buscando hoy. Y tercero, escuchar con atención su respuesta antes de ofrecer cualquier producto.",
+  "on_screen_text": [
+   "Saluda con una sonrisa",
+   "Pregunta qué necesita",
+   "Escucha con atención"
+  ]
+ },
+ {
+  "scene_order": 8,
+  "topic": "liderazgo",
+  "title": "Dar retroalimentación",
+  "narration": "Dar retroalimentación es una habilidad que se aprende. Empieza por lo que la persona hizo bien, con un ejemplo concreto. Después habla de lo que puede mejorar, sobre el trabajo y no sobre la persona. Evita frases como siempre haces todo mal. Termina acordando juntos un siguiente paso y una fecha para revisarlo.",
+  "on_screen_text": [
+   "Lo que hizo bien",
+   "Lo que puede mejorar",
+   "Acuerden un siguiente paso"
+  ]
+ },
+ {
+  "scene_order": 9,
+  "topic": "normas",
+  "title": "Qué es un contrato a término fijo",
+  "narration": "Un contrato a término fijo tiene una fecha de inicio y una fecha de terminación. Por ejemplo, un contrato de seis meses. Al trabajador se le pagan las mismas prestaciones que a cualquier empleado: salud, pensión, cesantías y vacaciones. Si el empleador no avisa con treinta días de anticipación que no lo renovará, el contrato se renueva por el mismo tiempo.",
+  "on_screen_text": [
+   "Fecha de inicio y de fin",
+   "Mismas prestaciones",
+   "Aviso de 30 días"
+  ]
+ },
+ {
+  "scene_order": 10,
+  "topic": "tecnologia",
+  "title": "Crear una contraseña segura",
+  "narration": "Una contraseña segura protege tus cuentas. Usa al menos doce caracteres. Mezcla letras mayúsculas, minúsculas, números y símbolos. No uses tu fecha de nacimiento ni el nombre de tu mascota, porque son fáciles de adivinar. Y lo más importante: no repitas la misma contraseña en varias cuentas.",
+  "on_screen_text": [
+   "Mínimo 12 caracteres",
+   "Letras, números y símbolos",
+   "No la repitas"
+  ]
+ },
+ {
+  "scene_order": 11,
+  "topic": "ambiente",
+  "title": "Separar los residuos",
+  "narration": "En Colombia los residuos se separan en tres canecas. En la blanca van los aprovechables, como el plástico, el vidrio, el papel y el cartón limpios y secos. En la negra van los no aprovechables, como el papel higiénico y las servilletas. Y en la verde van los orgánicos, como las cáscaras y los restos de comida.",
+  "on_screen_text": [
+   "Blanca: aprovechables",
+   "Negra: no aprovechables",
+   "Verde: orgánicos"
+  ]
+ },
+ {
+  "scene_order": 12,
+  "topic": "salud",
+  "title": "Partes del sistema digestivo",
+  "narration": "El sistema digestivo transforma la comida en energía. Empieza en la boca, donde masticamos y la saliva ablanda los alimentos. Luego el esófago los lleva al estómago, que los mezcla con jugos gástricos. En el intestino delgado se absorben los nutrientes, y el intestino grueso recoge el agua y forma los desechos.",
+  "on_screen_text": [
+   "Boca",
+   "Estómago",
+   "Intestinos"
+  ]
+ },
+ {
+  "scene_order": 13,
+  "topic": "finanzas",
+  "title": "Ahorro contra deuda",
+  "narration": "Comprar un televisor de 1.200.000 pesos a crédito y ahorrar para comprarlo de contado son dos caminos distintos. Con el crédito lo tienes hoy, pero pagas intereses y terminas pagando más. Con el ahorro esperas unos meses, pero pagas solo el precio del televisor. Las dos opciones sirven: depende de tu situación y de qué tan urgente sea.",
+  "on_screen_text": [
+   "A crédito: pagas intereses",
+   "De contado: esperas y ahorras",
+   "Depende de tu situación"
+  ]
+ },
+ {
+  "scene_order": 14,
+  "topic": "seguridad",
+  "title": "Qué hacer en un sismo",
+  "narration": "Si estás en un edificio durante un sismo, mantén la calma. Agáchate, cúbrete la cabeza y sujétate de algo firme, por ejemplo debajo de una mesa resistente. Aléjate de ventanas y de objetos que puedan caer. No uses el ascensor. Cuando termine el movimiento, sal con cuidado por las escaleras y dirígete al punto de encuentro.",
+  "on_screen_text": [
+   "Agáchate y cúbrete",
+   "Lejos de ventanas",
+   "Sal por las escaleras"
+  ]
+ },
+ {
+  "scene_order": 15,
+  "topic": "excel",
+  "title": "Ventas por mes",
+  "narration": "Esta tabla muestra las ventas de una tienda en los primeros cuatro meses del año. Enero, febrero, marzo y abril. Si las vemos en un gráfico de barras, es fácil notar que marzo fue el mejor mes. Y en abril las ventas bajaron. Un gráfico así te ayuda a tomar decisiones, como reforzar el inventario en los meses de más ventas.",
+  "on_screen_text": [
+   "Ventas por mes",
+   "Marzo, el mejor mes",
+   "Refuerza el inventario"
+  ]
+ },
+ {
+  "scene_order": 16,
+  "topic": "atencion",
+  "title": "Atender una llamada",
+  "narration": "Al contestar una llamada de trabajo, saluda y di el nombre de la empresa y tu nombre. Por ejemplo: Distribuidora Andina, habla Laura, ¿en qué le puedo ayudar? Escucha la solicitud y toma nota. Si no tienes la respuesta, no dejes al cliente esperando: dile que lo llamarás de vuelta y cumple.",
+  "on_screen_text": [
+   "Saluda y preséntate",
+   "Toma nota",
+   "Devuelve la llamada"
+  ]
+ },
+ {
+  "scene_order": 17,
+  "topic": "salud",
+  "title": "Bien y mal al estornudar",
+  "narration": "Al estornudar, muchas personas se cubren con la mano. Ese es un error: luego tocan puertas, teléfonos y otras manos, y riegan los virus. La forma correcta es cubrirse con el pliegue interno del codo o con un pañuelo desechable. Si usaste un pañuelo, tíralo enseguida a la basura y lávate las manos.",
+  "on_screen_text": [
+   "Con la mano: error",
+   "Con el codo: bien",
+   "Lávate las manos"
+  ]
+ },
+ {
+  "scene_order": 18,
+  "topic": "habilidades",
+  "title": "Organizar el día",
+  "narration": "Para organizar tu día, empieza escribiendo todas tus tareas en una lista. Después marca las tres más importantes, las que sí o sí deben quedar hechas hoy. Haz primero la más difícil, cuando tienes más energía. Y deja los correos y los mensajes para momentos fijos, por ejemplo antes del almuerzo y al final de la tarde.",
+  "on_screen_text": [
+   "Haz una lista",
+   "Elige las 3 más importantes",
+   "Primero la más difícil"
+  ]
+ },
+ {
+  "scene_order": 19,
+  "topic": "conduccion",
+  "title": "Revisión antes de un viaje",
+  "narration": "Antes de salir a carretera, revisa tu vehículo. Mira la presión de las llantas, incluida la de repuesto. Revisa el nivel del aceite y del agua del radiador. Prueba las luces y los frenos. Y lleva el botiquín, el extintor y la caja de herramientas. Cinco minutos de revisión pueden evitar un accidente.",
+  "on_screen_text": [
+   "Llantas",
+   "Aceite y agua",
+   "Luces y frenos"
+  ]
+ },
+ {
+  "scene_order": 20,
+  "topic": "nutricion",
+  "title": "El plato saludable",
+  "narration": "El plato saludable te ayuda a comer equilibrado. La mitad del plato debe ser de verduras y frutas. Una cuarta parte, de proteínas como pollo, pescado, huevo o fríjoles. La otra cuarta parte, de cereales o tubérculos, como arroz, papa o yuca. Y acompaña con agua en lugar de bebidas azucaradas.",
+  "on_screen_text": [
+   "Mitad: verduras y frutas",
+   "Un cuarto: proteínas",
+   "Un cuarto: cereales"
+  ]
+ }
+]
