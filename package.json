@@ -10,7 +10,8 @@
     "migration:run": "typeorm migration:run -d dist/config/datasource.js",
     "migration:generate": "typeorm migration:generate src/modules/database/migrations/migration -d src/config/datasource.ts",
     "seed": "ts-node -r tsconfig-paths/register src/modules/database/seeds/default-institution.seed.ts",
-    "get-youtube-token": "ts-node -r tsconfig-paths/register src/scripts/get-youtube-token.ts"
+    "get-youtube-token": "ts-node -r tsconfig-paths/register src/scripts/get-youtube-token.ts",
+    "test:stage3d": "node -r ts-node/register --test 'src/modules/stage3d/**/*.test.ts'"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1045.0",
@@ -45,6 +46,7 @@
     "puppeteer": "^21.11.0",
     "reflect-metadata": "^0.2.1",
     "rxjs": "^7.8.1",
+    "three": "0.160.0",
     "ts-node": "^10.9.2",
     "tsconfig-paths": "^4.2.0",
     "typeorm": "^0.3.20",
