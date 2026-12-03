@@ -120,6 +120,8 @@
         return { a: a, el: e };
       });
 
+      var extras = stage.extraSurfaces || [];
+
       // Ajuste de texto: se achica hasta que quepa (una sola vez, con las fuentes ya cargadas)
       function fit() {
         Object.keys(items).forEach(function (id) {
@@ -147,7 +149,7 @@
         return pts;
       }
       function anchorOf(spot) {
-        var y = spot.pos[1] + (spot.anchorY != null ? spot.anchorY : 1.9);
+        var y = spot.pos[1] + (spot.anchorY != null ? spot.anchorY : 1.2);
         return project(spot.pos[0], y, spot.pos[2]);
       }
 
@@ -183,18 +185,27 @@
             // Aparece "creciendo" desde el centro de la tarjeta
             it.inner.style.transform = 'scale(' + (0.85 + 0.15 * M.ease.back(v)).toFixed(4) + ')';
           } else {
+            // De pie en su lugar: centrada sobre el punto proyectado (a la altura anchorY del lugar)
             var a = anchorOf(it.spot);
             var bw = it.el.offsetWidth, bh = it.el.offsetHeight;
             var x = M.clamp(a.x - bw / 2, W * SAFE, W * (1 - SAFE) - bw);
-            var y = M.clamp(a.y - bh - 70, H * SAFE, H - S3D.SUB_BAND - bh - 10);
+            var y = M.clamp(a.y - bh / 2, H * SAFE, H - S3D.SUB_BAND - bh - 10);
             var s = 0.85 + 0.15 * M.ease.back(v);
             it.el.style.transform = 'translate(' + x.toFixed(2) + 'px,' + y.toFixed(2) + 'px) scale(' + s.toFixed(4) + ')';
             it.line.setAttribute('x1', (x + bw / 2).toFixed(2));
             it.line.setAttribute('y1', (y + bh).toFixed(2));
             it.line.setAttribute('x2', a.x.toFixed(2));
             it.line.setAttribute('y2', (a.y - 8).toFixed(2));
-            it.line.style.opacity = (v * (it.spot.leader === false ? 0 : 1)).toFixed(4);
+            it.line.style.opacity = (v * (it.spot.leader ? 1 : 0)).toFixed(4);
           }
+        });
+
+        // Superficies propias del escenario (p. ej. la tiza de la pizarra): el escenario fija su
+        // contenido y visibilidad; aquí solo se pegan a su rectángulo 3D
+        extras.forEach(function (x) {
+          var pts = surfaceCorners(x.spot);
+          if (pts.some(function (p) { return p.z > 1 || p.z < -1; })) { x.el.style.visibility = 'hidden'; return; }
+          x.el.style.transform = homography(x.el.offsetWidth, x.el.offsetHeight, pts.map(function (p) { return [p.x, p.y]; }));
         });
 
         stamps.forEach(function (s, i) {

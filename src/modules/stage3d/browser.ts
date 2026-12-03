@@ -48,7 +48,7 @@ export async function openStage3dPage(browser: puppeteer.Browser, html: string):
   await page.setViewport({ width: 1920, height: 1080, deviceScaleFactor: 1 });
   await page.setContent(html, { waitUntil: 'load', timeout: 30000 });
   // Tras 'load' los scripts ya corrieron. (waitForFunction no avanza: su sondeo usa requestAnimationFrame.)
-  const ok = await page.evaluate(`window.__anim ? window.__anim.ready.then(() => true) : false`);
+  const ok = await page.evaluate(`window.__anim ? Promise.resolve(window.__anim.ready).then(() => document.fonts.ready).then(() => true) : false`);
   if (!ok) throw new Error('la escena 3D no arrancó (window.__anim no existe)');
   return page;
 }

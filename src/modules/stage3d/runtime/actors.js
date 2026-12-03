@@ -188,6 +188,21 @@
       R.el.rotation.x = -0.15;
       L.el.rotation.x = -0.15;
 
+      // Habla: el presentador principal mueve la boca y, si está libre, las manos mientras suena la voz
+      if (opts.index === 0) {
+        var sp = 0;
+        (c.cfg.timeline.speech || []).forEach(function (r) { sp = Math.max(sp, M.bell(t, r[0] - 0.1, r[1] + 0.15, 0.2, 0.3)); });
+        if (sp > 0) {
+          mouth.scale.y = 1 + 1.6 * Math.abs(Math.sin(TAU * 2.9 * t + phase)) * Math.abs(Math.sin(TAU * 0.7 * t)) * sp;
+          var free = sp * (pl.walking ? 0 : 0.6);
+          R.sh.rotation.x += -0.35 * free;
+          R.el.rotation.x += (-0.55 + 0.18 * Math.sin(TAU * 1.3 * t + phase)) * free;
+          L.sh.rotation.x += -0.2 * free;
+          L.el.rotation.x += (-0.45 - 0.14 * Math.sin(TAU * 0.9 * t + 1 + phase)) * free;
+          head.rotation.x += 0.03 * Math.sin(TAU * 1.9 * t) * sp;
+        }
+      }
+
       // Parpadeo (0,14 s)
       blinks.forEach(function (b) { if (t >= b && t < b + 0.14) eyes.forEach(function (e) { e.scale.y = 0.15; }); });
 

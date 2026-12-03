@@ -42,7 +42,8 @@ async function pose(t: number) {
       const v = new THREE.Vector3(0, -1, 0).applyQuaternion(j.sh.quaternion);
       return Math.acos(Math.max(-1, Math.min(1, -v.y)));
     };
-    return { x: a.root.position.x, z: a.root.position.z, R: raise(a.joints.R), L: raise(a.joints.L), y: a.joints.body.position.y };
+    const c = an.ctx.stage.spots.center.pos;
+    return { x: a.root.position.x, z: a.root.position.z, R: raise(a.joints.R), L: raise(a.joints.L), y: a.joints.body.position.y, cx: c[0], cz: c[2] };
   }, t);
 }
 
@@ -59,7 +60,7 @@ test('camina hasta el lugar y no sigue señalando mientras camina', async () => 
   const mid = await pose((w.start + w.end) / 2);
   assert.ok(Math.max(mid.R, mid.L) < 0.8, `brazos abajo al caminar (${mid.R.toFixed(2)}, ${mid.L.toFixed(2)})`);
   const end = await pose(w.end + 0.5);
-  assert.ok(Math.abs(end.x - 0) < 1e-6 && Math.abs(end.z - 0.6) < 1e-6, `llega a center (${end.x}, ${end.z})`);
+  assert.ok(Math.abs(end.x - end.cx) < 1e-6 && Math.abs(end.z - end.cz) < 1e-6, `llega a center (${end.x}, ${end.z})`);
 });
 
 test('celebra con los dos brazos arriba y salta', async () => {

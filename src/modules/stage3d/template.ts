@@ -59,8 +59,8 @@ html,body{width:1920px;height:1080px;overflow:hidden;background:#000}
   border-radius:26px;background:rgba(255,253,247,.96);
   box-shadow:0 0 0 calc(var(--hl)*10px) color-mix(in srgb,var(--secondary) 70%,transparent),0 10px 24px rgba(0,0,0,.28);
   border-top:10px solid var(--tone)}
-.ov-surface .ov-img{flex:1 1 auto;min-height:0;max-width:100%;object-fit:contain}
-.ov-text{font-family:'Inter',sans-serif;font-weight:800;color:#14161A;font-size:40px;line-height:1.15;text-align:center;
+.ov-surface .ov-img{flex:1 1 auto;min-height:0;max-height:52%;max-width:100%;object-fit:contain}
+.ov-text{font-family:'Inter',sans-serif;font-weight:800;color:#14161A;font-size:50px;line-height:1.15;text-align:center;
   text-wrap:balance;overflow-wrap:anywhere;max-width:100%}
 .ov-float .ov-inner{padding:14px 26px;border-radius:999px;background:#fff;border:4px solid var(--tone);
   box-shadow:0 0 0 calc(var(--hl)*10px) color-mix(in srgb,var(--secondary) 70%,transparent),0 8px 18px rgba(0,0,0,.25)}
@@ -68,15 +68,21 @@ html,body{width:1920px;height:1080px;overflow:hidden;background:#000}
 .ov-float .ov-img{width:200px;height:200px;object-fit:contain}
 .ov-float .ov-text{font-size:36px;white-space:nowrap}
 .ov-float.ov-card .ov-text{white-space:normal}
+.ov-float.ov-number .ov-inner{border-radius:28px;padding:16px 30px;display:flex;flex-direction:column;align-items:center}
 .ov-num{font-family:'Nunito',sans-serif;font-weight:900;color:var(--tone);font-size:96px;line-height:1;white-space:nowrap}
 .ov-caption{font-family:'Inter',sans-serif;font-weight:700;color:#3A3F47;font-size:34px;text-align:center}
 .ov-badge{position:absolute;right:-22px;top:-22px;width:68px;height:68px;border-radius:50%;display:flex;align-items:center;
   justify-content:center;font:900 44px 'Nunito',sans-serif;color:#fff;transform:scale(0)}
 .ov-badge-correct{background:#16A34A}.ov-badge-incorrect{background:#DC2626}
-.ov-stamp{position:absolute;left:50%;top:96px;padding:16px 46px;border:8px solid var(--tone,#14161A);border-radius:22px;
-  background:rgba(255,255,255,.94);color:var(--tone,#14161A);font:900 76px 'Nunito',sans-serif;letter-spacing:2px;
+.ov-chalk .ov-chalk-text{width:100%;height:100%;display:flex;align-items:center;justify-content:center;
+  font-family:'Caveat',cursive;font-weight:700;font-size:72px;color:rgba(248,250,252,.93);white-space:nowrap;
+  text-shadow:0 0 2px rgba(255,255,255,.35)}
+.ov-stamp{position:absolute;left:50%;top:26px;padding:10px 40px;border:7px solid var(--tone,#14161A);border-radius:20px;
+  background:rgba(255,255,255,.94);color:var(--tone,#14161A);font:900 64px 'Nunito',sans-serif;letter-spacing:2px;
   white-space:nowrap;visibility:hidden;transform-origin:50% 50%;box-shadow:0 12px 30px rgba(0,0,0,.25)}
 `;
+
+const CHALK_FONT = 'https://fonts.googleapis.com/css2?family=Caveat:wght@700&display=swap';
 
 const RUNTIME_FILES = ['core.js', 'actors.js', 'overlay.js'];
 
@@ -94,6 +100,7 @@ export function buildStage3dTemplate(
   const cfg = { spec, timeline, brand: opts.brand, images: opts.images };
   return `<!doctype html><html><head><meta charset="utf-8">
 <link rel="stylesheet" href="${GOOGLE_FONTS}">
+<link rel="stylesheet" href="${CHALK_FONT}">
 <style>${CSS}</style></head><body>
 <div id="root"><canvas id="gl" width="1920" height="1080"></canvas><svg id="lines"></svg><div id="ov"></div><div id="stamps"></div></div>
 ${scripts.map((s) => `<script>${s}</script>`).join('\n')}

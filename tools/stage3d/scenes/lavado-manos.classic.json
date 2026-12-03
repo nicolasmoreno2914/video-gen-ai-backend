@@ -1,0 +1,18 @@
+{
+  "scenario": "canvas",
+  "elements": [
+    { "id": "agua", "type": "illustration", "asset": "potable water", "at": "B3", "size": "l", "label": "1. Moja tus manos" },
+    { "id": "jabon", "type": "illustration", "asset": "soap", "at": "E3", "size": "l", "label": "2. Jabón y frota" },
+    { "id": "dedos", "type": "text", "text": "Entre dedos, dorso y uñas", "at": "H2", "width": 4, "style": "body" },
+    { "id": "tiempo", "type": "number", "value": 0, "suffix": " s", "at": "H5", "size": "l" },
+    { "id": "secar", "type": "illustration", "asset": "roll of paper", "at": "K3", "size": "l", "label": "3. Enjuaga y seca" }
+  ],
+  "beats": [
+    { "cue": "moja tus manos", "actions": [{ "do": "appear", "target": "agua" }] },
+    { "cue": "aplica suficiente jabón", "actions": [{ "do": "appear", "target": "jabon" }, { "do": "connect", "from": "agua", "to": "jabon" }] },
+    { "cue": "entre los dedos", "actions": [{ "do": "appear", "target": "dedos" }] },
+    { "cue": "al menos veinte segundos", "actions": [{ "do": "appear", "target": "tiempo" }, { "do": "count", "target": "tiempo", "to": 20 }] },
+    { "cue": "seca tus manos", "actions": [{ "do": "appear", "target": "secar" }, { "do": "connect", "from": "jabon", "to": "secar" }] },
+    { "cue": "así de fácil", "actions": [{ "do": "mark", "target": "secar", "as": "correct" }] }
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "id": "lavado-manos",
+  "title": "Lavado de manos en pasos",
+  "narration": "Lavarse bien las manos es la forma más sencilla de evitar enfermedades. Primero, moja tus manos con agua limpia. Luego aplica suficiente jabón y frota las palmas con fuerza. Después limpia entre los dedos, el dorso y debajo de las uñas. Todo el proceso debe durar al menos veinte segundos. Al final, enjuaga con abundante agua y seca tus manos con una toalla limpia. ¡Así de fácil te proteges tú y proteges a los demás!",
+  "spec": {
+    "stage": "classroom",
+    "pattern": "steps",
+    "pieces": [
+      { "id": "guia", "kind": "actor", "spot": "right" },
+      { "id": "agua", "kind": "card", "spot": "board_left", "text": "1. Moja tus manos", "image": "potable-water" },
+      { "id": "jabon", "kind": "card", "spot": "board", "text": "2. Jabón y frota", "image": "soap" },
+      { "id": "secar", "kind": "card", "spot": "board_right", "text": "3. Enjuaga y seca", "image": "roll-of-paper" },
+      { "id": "tiempo", "kind": "number", "spot": "left", "value": 0, "text": "segundos" },
+      { "id": "libros", "kind": "prop", "spot": "desk", "prop": "book" }
+    ],
+    "beats": [
+      { "cue": "lavarse bien las manos", "actions": [{ "do": "gesture", "actor": "guia", "anim": "talk" }] },
+      { "cue": "moja tus manos", "actions": [{ "do": "show", "target": "agua" }, { "do": "point", "actor": "guia", "target": "agua" }] },
+      { "cue": "aplica suficiente jabón", "actions": [{ "do": "show", "target": "jabon" }, { "do": "shot", "name": "focus" }] },
+      { "cue": "entre los dedos", "actions": [{ "do": "stage", "name": "write", "args": { "text": "Entre dedos, dorso y uñas" } }] },
+      { "cue": "al menos veinte segundos", "actions": [{ "do": "shot", "name": "wide" }, { "do": "show", "target": "tiempo" }, { "do": "count", "target": "tiempo", "to": 20 }] },
+      { "cue": "seca tus manos", "actions": [{ "do": "show", "target": "secar" }, { "do": "point", "actor": "guia", "target": "secar" }] },
+      { "cue": "así de fácil", "actions": [{ "do": "stamp", "text": "¡LISTO!", "tone": "correct" }, { "do": "gesture", "actor": "guia", "anim": "celebrate" }] }
+    ]
+  }
+}

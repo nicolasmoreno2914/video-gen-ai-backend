@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import * as assert from 'node:assert/strict';
 import { WordTiming } from '../slides/reveal-timing';
 import { Stage3dSpec } from './spec';
-import { ACTION_SECONDS, buildTimeline, MIN_SHOT_GAP, END_GUARD } from './timing';
+import { ACTION_SECONDS, buildTimeline, MIN_SHOT_GAP, END_GUARD, speechSpans } from './timing';
 
 /** Una palabra cada 0,4 s. */
 function words(text: string, start = 0.5): WordTiming[] {
@@ -50,11 +50,14 @@ test('toma de apertura en t=0 y duraciones de la tabla', () => {
   assert.ok(Math.abs(show.end - show.start - ACTION_SECONDS.show) < 1e-9);
 });
 
-test('dentro de un beat: tomas y caminatas primero, lo demás escalonado 0,2 s', () => {
+test('dentro de un beat: la toma arranca con el beat y no retrasa lo demás; el resto se escalona 0,2 s', () => {
   const tl = buildTimeline(spec(BEATS), words(NARR), 30);
   const b1 = tl.actions.filter((a) => a.beat === 1);
-  assert.equal(b1[0].action.do, 'shot');
-  assert.ok(Math.abs(b1[1].start - b1[0].start - 0.2) < 1e-9);
+  const shotA = b1.find((a) => a.action.do === 'shot')!;
+  const showA = b1.find((a) => a.action.do === 'show')!;
+  assert.ok(Math.abs(showA.start - shotA.start) < 1e-9);
+  const b3 = tl.actions.filter((a) => a.beat === 3);
+  assert.ok(Math.abs(b3[1].start - b3[0].start - 0.2) < 1e-9);
 });
 
 test('acciones de un actor esperan a que termine de caminar', () => {
@@ -113,4 +116,13 @@ test('duración de acciones propias según el largo del texto', () => {
   const tl = buildTimeline(spec(BEATS), words(NARR), 30);
   const w = tl.actions.find((a) => a.action.do === 'stage')!;
   assert.ok(w.end - w.start >= 0.6 && w.end - w.start <= 2.0);
+});
+
+test('tramos de habla: palabras seguidas se unen, las pausas los separan', () => {
+  const ws: WordTiming[] = [
+    { text: 'a', start: 0, end: 0.3 }, { text: 'b', start: 0.4, end: 0.7 }, { text: 'c.', start: 0.8, end: 1.1 },
+    { text: 'd', start: 1.6, end: 1.9 },
+  ];
+  assert.deepEqual(speechSpans(ws), [[0, 1.1], [1.6, 1.9]]);
+  assert.deepEqual(speechSpans(null), []);
 });

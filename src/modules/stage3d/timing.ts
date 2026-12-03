@@ -11,7 +11,24 @@ import { Stage3dAction, Stage3dSpec } from './spec';
 
 export interface TimedAction { start: number; end: number; beat: number; action: Stage3dAction }
 export interface Stage3dShot { start: number; name: string }
-export interface Stage3dTimeline { duration: number; actions: TimedAction[]; shots: Stage3dShot[] }
+export interface Stage3dTimeline {
+  duration: number;
+  actions: TimedAction[];
+  shots: Stage3dShot[];
+  /** Tramos en que suena la voz (el presentador principal "habla" en ellos). */
+  speech: Array<[number, number]>;
+}
+
+/** Une palabras separadas por menos de `gap` s en tramos de habla. */
+export function speechSpans(words: WordTiming[] | null, gap = 0.3): Array<[number, number]> {
+  const out: Array<[number, number]> = [];
+  for (const w of words ?? []) {
+    const last = out[out.length - 1];
+    if (last && w.start - last[1] < gap) last[1] = Math.max(last[1], w.end);
+    else out.push([w.start, w.end]);
+  }
+  return out;
+}
 
 /** Duración (s) de cada acción; las acciones propias del escenario dependen de sus argumentos. */
 export const ACTION_SECONDS = {
@@ -74,7 +91,8 @@ export function buildTimeline(spec: Stage3dSpec, words: WordTiming[] | null, dur
       start = Math.max(0, start);
       actions.push({ start, end, beat: bi, action });
       if (action.do === 'walk') walkEnd.set(action.actor, end);
-      next += STAGGER;
+      // Un corte de cámara no retrasa lo demás: arranca con el beat y se mezcla durante 1,8 s
+      if (action.do !== 'shot') next += STAGGER;
     }
   });
 
@@ -97,5 +115,5 @@ export function buildTimeline(spec: Stage3dSpec, words: WordTiming[] | null, dur
   }
 
   kept.sort((a, b) => a.start - b.start || a.beat - b.beat);
-  return { duration, actions: kept, shots };
+  return { duration, actions: kept, shots, speech: speechSpans(words) };
 }
