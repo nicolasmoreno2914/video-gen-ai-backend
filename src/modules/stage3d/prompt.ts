@@ -130,7 +130,8 @@ REGLAS:
    (unas 6 palabras) entre un cue y el siguiente.
 5. Usa EXACTAMENTE el escenario y el patrón que te indican.
 6. Si te dan "scene_image", úsala en una tarjeta grande (en una superficie) cuando se hable de lo que muestra.
-7. Tarjetas en superficies (pizarra, tablero, pantalla); etiquetas y números en lugares de piso. Los objetos (prop)
+7. Los pasos o ideas van como TARJETAS en las superficies (pizarra, tablero, pantalla; máximo una por superficie). Las
+   etiquetas y números flotan en lugares de piso: como mucho 2 a la vez (oculta con hide la anterior si hace falta). Los objetos (prop)
    deben ser EXACTAMENTE de la lista del escenario elegido. En la oficina, desk y
    chair están juntos: no pongas etiquetas o números en los dos.
 8. Hoja de cálculo: fill empieza en la fila 2, así que con N filas el total va en la fila N + 2 (4 filas → "B6").

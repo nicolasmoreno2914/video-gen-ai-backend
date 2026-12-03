@@ -37,6 +37,31 @@ export function candidateSpots(spec: Stage3dSpec, pieceId: string): string[] {
   return free.sort((a, b) => dist(a) - dist(b));
 }
 
+/** Beat en que aparece una pieza (primer show), o -1 si empieza visible. */
+function shownAt(spec: Stage3dSpec, id: string): number {
+  return spec.beats.findIndex((b) => b.actions.some((a) => a.do === 'show' && a.target === id));
+}
+
+/**
+ * Para dos piezas flotantes encimadas sin lugar libre: agrega un hide de la que apareció antes en el
+ * beat en que aparece la otra (si ese beat tiene espacio y no se vuelve a usar la anterior después).
+ */
+function hideEarlier(spec: Stage3dSpec, issue: Stage3dIssue): { raw: Stage3dSpec; move: string } | null {
+  const m = /la pieza "([^"]+)" tapa a "([^"]+)"/.exec(issue.detail);
+  if (!m) return null;
+  const [a, b] = [m[1], m[2]];
+  const [sa, sb] = [shownAt(spec, a), shownAt(spec, b)];
+  if (sa < 0 || sb < 0 || sa === sb) return null;
+  const [early, late, at] = sa < sb ? [a, b, sb] : [b, a, sa];
+  const beat = spec.beats[at];
+  if (beat.actions.length >= 4 || beat.actions.some((x) => x.do === 'hide' && x.target === early)) return null;
+  // Si la anterior se usa después (highlight, count, mark, point…), no se puede ocultar
+  const usedLater = spec.beats.slice(at).some((bb) => bb.actions.some((x) => ('target' in x && x.target === early) || ('to' in x && x.to === early)));
+  if (usedLater) return null;
+  const beats = spec.beats.map((bb, i) => (i === at ? { ...bb, actions: [{ do: 'hide' as const, target: early }, ...bb.actions] } : bb));
+  return { raw: { ...spec, beats }, move: `"${early}" se oculta cuando aparece "${late}"` };
+}
+
 export interface LayoutFixResult {
   spec: Stage3dSpec;
   issues: Stage3dIssue[];
@@ -60,16 +85,26 @@ export async function autoFixLayout(spec: Stage3dSpec, narration: string, checke
     const seen = tried.get(id) ?? new Set([piece.spot]);
     tried.set(id, seen);
     const next = candidateSpots(current, id).find((s) => !seen.has(s));
-    if (!next) break;
-    seen.add(next);
-    // Se vuelve a validar el guion con el lugar nuevo (las reglas de visibilidad no cambian)
-    const raw = { ...current, pieces: current.pieces.map((p) => (p.id === id ? { ...p, spot: next } : p)) };
+    let raw: Stage3dSpec;
+    let move: string;
+    if (next) {
+      seen.add(next);
+      // Se vuelve a validar el guion con el lugar nuevo (las reglas de visibilidad no cambian)
+      raw = { ...current, pieces: current.pieces.map((p) => (p.id === id ? { ...p, spot: next } : p)) };
+      move = `"${id}": ${piece.spot} → ${next}`;
+    } else {
+      // Sin lugar libre: la pieza que apareció antes se oculta cuando aparece la otra (como borrar
+      // la pizarra para el siguiente punto)
+      const hidden = hideEarlier(current, issues.find((i) => culprit(i) === id)!);
+      if (!hidden) break;
+      ({ raw, move } = hidden);
+    }
     try {
       current = resolveStage3dSpec(raw, narration);
     } catch {
       continue;
     }
-    moves.push(`"${id}": ${piece.spot} → ${next}`);
+    moves.push(move);
     ({ issues } = await checker.check(current, narration));
     if (issues.length < best.issues.length) best = { spec: current, issues, moves: [...moves] };
   }

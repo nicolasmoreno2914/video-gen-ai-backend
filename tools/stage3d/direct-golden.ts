@@ -15,6 +15,8 @@ import { buildTimeline } from '../../src/modules/stage3d/timing';
 //     el tiempo de revisión y probar el informe y la exportación.
 //   Real (cuesta):  OPENAI_API_KEY=… npx ts-node tools/stage3d/direct-golden.ts <salida> --real
 //                     [--writer=gpt-4.1-mini] [--budget=0.6] [--only=1,2,3] [--no-vision]
+//   Real con Claude: ANTHROPIC_API_KEY=… … --real --provider=anthropic [--writer=claude-haiku-5-5]
+//                     [--effort=low|medium|high]   (el mismo modelo elige, escribe y revisa; prompt fijo en caché)
 //     Se detiene si el gasto estimado pasa de --budget (US$). Requiere aprobación del usuario.
 //
 // Salida: informe.json (criterios F1, F2, F4, F5, F7 de docs/video3d/FASE3.md) y, por cada escena en
@@ -28,6 +30,43 @@ const PRICES: Record<string, [number, number, number]> = {
   'gpt-4.1': [2, 0.5, 8],
   'gpt-4.1-mini': [0.4, 0.1, 1.6],
 };
+/** Claude (USD por 1M tokens): entrada, lectura de caché, escritura de caché, salida. */
+const CLAUDE_PRICES: Record<string, [number, number, number, number]> = {
+  'claude-haiku-5-5': [0.1, 0.01, 0.125, 0.5],
+  'claude-sonnet-5-5': [2, 0.1, 2.5, 10],
+  'claude-opus-5-5': [4, 0.2, 5, 20],
+};
+
+interface ClaudeUsage { input_tokens: number; output_tokens: number; cache_read_input_tokens: number | null; cache_creation_input_tokens: number | null }
+
+function trackClaude(op: string, model: string, u: ClaudeUsage): number {
+  const [pin, pread, pwrite, pout] = CLAUDE_PRICES[model] ?? CLAUDE_PRICES['claude-opus-5-5'];
+  const read = u.cache_read_input_tokens ?? 0;
+  const write = u.cache_creation_input_tokens ?? 0;
+  const cost = (u.input_tokens * pin + read * pread + write * pwrite + u.output_tokens * pout) / 1e6;
+  const k = `${op} · ${model}`;
+  usage[k] ??= { calls: 0, input: 0, cached: 0, output: 0, cost: 0 };
+  Object.assign(usage[k], {
+    calls: usage[k].calls + 1, input: usage[k].input + u.input_tokens + read + write,
+    cached: usage[k].cached + read, output: usage[k].output + u.output_tokens, cost: usage[k].cost + cost,
+  });
+  return cost;
+}
+
+/** Objeto JSON dentro de una respuesta de texto (tolera ```json); SyntaxError si no hay (la IA reintenta). */
+export function parseJsonText(text: string): Record<string, unknown> {
+  const a = text.indexOf('{');
+  const b = text.lastIndexOf('}');
+  if (a < 0 || b <= a) throw new SyntaxError('la respuesta no trae un objeto JSON');
+  return JSON.parse(text.slice(a, b + 1)) as Record<string, unknown>;
+}
+
+/** Texto de una respuesta de Claude; un rechazo o una respuesta cortada se tratan como fallo de la API. */
+function claudeText(r: { stop_reason: string | null; content: Array<{ type: string; text?: string }> }): string {
+  if (r.stop_reason === 'refusal') throw new Error('Claude rechazó la solicitud (refusal)');
+  if (r.stop_reason === 'max_tokens') throw new Error('respuesta cortada (max_tokens)');
+  return r.content.filter((c) => c.type === 'text').map((c) => c.text ?? '').join('');
+}
 
 const arg = (name: string): string | undefined => process.argv.find((a) => a.startsWith(`--${name}=`))?.split('=')[1];
 const flag = (name: string): boolean => process.argv.includes(`--${name}`);
@@ -55,18 +94,57 @@ async function main(): Promise<void> {
   const golden = (JSON.parse(fs.readFileSync(path.join(__dirname, 'golden.json'), 'utf8')) as GoldenScene[])
     .filter((g) => !only || only.includes(g.scene_order));
   const real = flag('real');
-  const writer = arg('writer') ?? 'gpt-4.1-mini';
-  const classifier = 'gpt-4.1-mini';
+  const provider = arg('provider') ?? 'openai';
+  if (provider !== 'openai' && provider !== 'anthropic') throw new Error(`proveedor desconocido: ${provider}`);
+  const writer = arg('writer') ?? (provider === 'anthropic' ? 'claude-haiku-5-5' : 'gpt-4.1-mini');
+  const classifier = provider === 'anthropic' ? writer : 'gpt-4.1-mini';
+  const effortArg = arg('effort');
+  const effort = effortArg === 'low' || effortArg === 'medium' || effortArg === 'high' ? effortArg : undefined;
   const budget = Number(arg('budget') ?? '0.6');
   let spent = 0;
+  const guard = () => { if (spent > budget) throw new Error(`presupuesto agotado: US$${spent.toFixed(3)} > US$${budget}`); };
 
   let call: JsonCall;
   let vision: VisionCall | undefined;
-  if (real) {
+  if (real && provider === 'anthropic') {
+    if (!process.env.ANTHROPIC_API_KEY) throw new Error('falta ANTHROPIC_API_KEY');
+    const { default: Anthropic } = await import('@anthropic-ai/sdk');
+    const client = new Anthropic();
+    const extra: { output_config?: { effort: 'low' | 'medium' | 'high' } } = effort ? { output_config: { effort } } : {};
+    call = async (messages, op, model) => {
+      guard();
+      const m = model ?? writer;
+      const system = messages.filter((x) => x.role === 'system').map((x) => x.content).join('\n\n');
+      const user = messages.filter((x) => x.role === 'user').map((x) => x.content).join('\n\n');
+      // El prompt fijo (catálogo + ilustraciones) va en caché: las llamadas siguientes lo leen con descuento
+      const r = await client.messages.create({
+        model: m, max_tokens: 16000,
+        system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }],
+        messages: [{ role: 'user', content: user }],
+        ...extra,
+      });
+      spent += trackClaude(op, m, r.usage);
+      return parseJsonText(claudeText(r));
+    };
+    if (!flag('no-vision')) {
+      vision = async (jpeg, prompt) => {
+        guard();
+        const r = await client.messages.create({
+          model: classifier, max_tokens: 4000,
+          messages: [{ role: 'user', content: [
+            { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: jpeg } },
+            { type: 'text', text: prompt },
+          ] }],
+          ...extra,
+        });
+        spent += trackClaude('stage3d_vision', classifier, r.usage);
+        return parseJsonText(claudeText(r));
+      };
+    }
+  } else if (real) {
     if (!process.env.OPENAI_API_KEY) throw new Error('falta OPENAI_API_KEY');
     const { default: OpenAI } = await import('openai');
     const client = new OpenAI();
-    const guard = () => { if (spent > budget) throw new Error(`presupuesto agotado: US$${spent.toFixed(3)} > US$${budget}`); };
     call = async (messages, op, model) => {
       guard();
       const m = model ?? writer;
@@ -123,7 +201,7 @@ async function main(): Promise<void> {
   const triples = seq.filter((s, i) => i >= 2 && s === seq[i - 1] && s === seq[i - 2] && !s.startsWith('null')).length;
   // Proyección a un video de 9 min (~25 escenas): costo y tiempo por escena × 25
   const report = {
-    mode: real ? 'real' : 'simulado', writer, scenes: n, wall_seconds: Math.round(wall),
+    mode: real ? 'real' : 'simulado', provider, writer, effort: effort ?? null, scenes: n, wall_seconds: Math.round(wall),
     F1_full_3d_pct: Math.round((100 * count('3d')) / n),
     simple: count('simple'), classic: count('classic'),
     F2_first_attempt_valid_pct: tried.length ? Math.round((100 * firstTry) / tried.length) : null,
