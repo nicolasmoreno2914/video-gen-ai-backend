@@ -1,0 +1,24 @@
+{
+  "id": "mundo-pozo",
+  "title": "Cómo se extrae el petróleo",
+  "narration": "El petróleo no está en un lago bajo tierra: está atrapado entre los poros de una roca, a cientos de metros de profundidad. Para sacarlo, primero se perfora un pozo que atraviesa las capas de tierra, arcilla y roca. Cuando el tubo llega a la capa de petróleo, el balancín empieza a bombear. Su cabeza sube y baja sin parar, y el crudo sube por el tubo hasta la superficie. Desde ahí se lleva a los tanques de almacenamiento.",
+  "spec": {
+    "stage": "world",
+    "pattern": "steps",
+    "world": { "ground": "dirt", "layers": ["soil", "clay", "rock", "oil"], "sky": "day" },
+    "pieces": [
+      { "id": "balancin", "kind": "prop", "spot": "D1", "prop": "pumpjack" },
+      { "id": "tanque", "kind": "prop", "spot": "F2", "prop": "tank" },
+      { "id": "camion", "kind": "prop", "spot": "B3", "prop": "truck" },
+      { "id": "poros", "kind": "label", "spot": "B-4", "text": "Petróleo en la roca" },
+      { "id": "crudo", "kind": "label", "spot": "F-3", "text": "El crudo sube" }
+    ],
+    "beats": [
+      { "cue": "atrapado entre los poros", "actions": [{ "do": "show", "target": "poros" }, { "do": "shot", "name": "focus" }] },
+      { "cue": "se perfora un pozo", "actions": [{ "do": "stage", "name": "drill", "args": { "cell": "D1", "depth": 4 } }] },
+      { "cue": "el balancín empieza a bombear", "actions": [{ "do": "show", "target": "balancin" }, { "do": "hide", "target": "poros" }, { "do": "shot", "name": "close" }] },
+      { "cue": "el crudo sube por el tubo", "actions": [{ "do": "stage", "name": "flow", "args": { "cell": "D1", "liquid": "oil" } }, { "do": "show", "target": "crudo" }, { "do": "shot", "name": "focus" }] },
+      { "cue": "los tanques de almacenamiento", "actions": [{ "do": "show", "target": "tanque" }, { "do": "shot", "name": "wide" }] }
+    ]
+  }
+}

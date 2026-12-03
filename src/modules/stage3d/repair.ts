@@ -1,4 +1,6 @@
+import { findAsset } from '../slides/motion/assets';
 import { STAGE_DEFS, StageId, STAGES } from './library/stages';
+import { GESTURES } from './spec';
 
 // Acomodador del guion 3D: corrige en código los errores mecánicos que la IA repite aunque se los
 // expliquen (medido con gpt-4.1-mini en el set de prueba), sin gastar otro intento:
@@ -6,7 +8,9 @@ import { STAGE_DEFS, StageId, STAGES } from './library/stages';
 //  - lugares de otro escenario ("board" en la oficina) → su equivalente (aliases del catálogo);
 //  - dos piezas en el mismo lugar → la segunda pasa a un lugar libre del mismo tipo (superficie o piso);
 //  - una acción de actor (point, walk, gesture, wear) con algo que no es actor → el único actor de la
-//    escena; si no hay actores, point se vuelve highlight y lo demás se quita.
+//    escena; si no hay actores, point se vuelve highlight y lo demás se quita;
+//  - un objeto que no existe en el escenario → tarjeta con la ilustración más parecida (o se quita);
+//  - la acción propia de otro escenario (write en la oficina) → su equivalente; un gesto inválido → talk.
 // Lo que no se puede acomodar con seguridad se deja: el validador lo explica a la IA.
 
 type Raw = Record<string, unknown>;
@@ -62,7 +66,35 @@ export function repairStage3dRaw(raw: Raw): string[] {
     if (st.spots.includes(spot)) taken.add(spot);
   }
 
-  // 3. acciones de actor sobre algo que no es actor
+  // 3. objetos inexistentes → tarjeta con ilustración (aparece en el primer beat si estaba visible)
+  for (const p of pieces) {
+    if (p.kind !== 'prop' || typeof p.prop !== 'string' || st.props.includes(p.prop)) continue;
+    const hit = findAsset('illustration', p.prop);
+    if (!hit) continue;
+    fixes.push(`objeto "${p.prop}" → tarjeta con la ilustración "${hit.name}"`);
+    const shown = beats.some((b) => Array.isArray(b.actions) && (b.actions as Raw[]).some((a) => a?.do === 'show' && a.target === p.id));
+    p.kind = 'card';
+    p.image = hit.name;
+    delete p.prop;
+    if (!shown && beats[0] && Array.isArray(beats[0].actions) && beats[0].actions.length < 4) (beats[0].actions as Raw[]).unshift({ do: 'show', target: p.id });
+    // Un objeto no se "pone": quita wear sobre él
+    for (const b of beats) if (Array.isArray(b.actions)) b.actions = (b.actions as Raw[]).filter((a) => !(a?.do === 'wear' && a.target === p.id));
+  }
+
+  // 4. acciones propias de otro escenario y gestos inválidos
+  const ACTION_ALIAS: Record<string, string> = { write: 'screen', screen: 'write' };
+  for (const b of beats) for (const a of (Array.isArray(b.actions) ? b.actions : []) as Raw[]) {
+    if (a?.do === 'stage' && typeof a.name === 'string' && !st.actions[a.name] && st.actions[ACTION_ALIAS[a.name]]) {
+      fixes.push(`acción "${a.name}" → "${ACTION_ALIAS[a.name]}"`);
+      a.name = ACTION_ALIAS[a.name];
+    }
+    if (a?.do === 'gesture' && !(GESTURES as readonly string[]).includes(String(a.anim))) {
+      fixes.push(`gesto "${String(a.anim)}" → "talk"`);
+      a.anim = 'talk';
+    }
+  }
+
+  // 5. acciones de actor sobre algo que no es actor
   const actors = pieces.filter((p) => p.kind === 'actor').map((p) => String(p.id));
   for (const b of beats) {
     if (!Array.isArray(b.actions)) continue;

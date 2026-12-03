@@ -31,7 +31,8 @@ export function shownNumbers(spec: Stage3dSpec): Array<[number, string]> {
         break;
       case 'stage':
         for (const [key, v] of Object.entries(a.args)) {
-          if (key === 'cell') continue;
+          // Direcciones y parámetros que no se ven en pantalla (celda, nivel de llenado, profundidad)
+          if (key === 'cell' || key === 'level' || key === 'depth') continue;
           if (typeof v === 'number') out.push([v, `${where} ${a.name}.${key}`]);
           else if (typeof v === 'string') fromText(v, `${where} ${a.name}.${key}`);
           else for (const [label] of v) fromText(label, `${where} ${a.name}`);

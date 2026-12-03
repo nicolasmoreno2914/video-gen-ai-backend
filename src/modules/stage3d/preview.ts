@@ -59,25 +59,35 @@ export class Stage3dPreview implements Stage3dChecker {
     try {
       const issues = await checkStage3dLayout(page, timeline, { draw: false });
       if (!opts.mosaic) return { issues, mosaic: null, timeline };
-      const frames: string[] = [];
-      const turn = this.drawing.then(async () => {
-        await page.bringToFront();
-        for (const t of mosaicTimes(timeline)) {
-          await page.evaluate((x: number) => (window as any).__anim.seek(x), t);
-          frames.push((await page.screenshot({ type: 'jpeg', quality: 70, encoding: 'base64' })) as string);
-        }
-      });
+      // Los cuadros y el mosaico se dibujan por turnos (sin GPU, dibujar en paralelo solo se estorba).
+      // Si la captura falla, la escena no se pierde: sigue sin revisión visual (ya pasó la distribución).
+      const turn = this.drawing.then(() => this.drawMosaic(page, timeline));
       this.drawing = turn.catch(() => undefined);
-      await turn;
-      // Mosaico 2×2 a 1920×1080 (cada cuadro a la mitad): una sola imagen para el modelo de visión
-      await page.setContent(`<html><body style="margin:0;display:grid;grid-template-columns:960px 960px;background:#000">${
-        frames.map((f) => `<img src="data:image/jpeg;base64,${f}" style="width:960px;height:540px;display:block">`).join('')}</body></html>`,
-      { waitUntil: 'load' });
-      const mosaic = (await page.screenshot({ type: 'jpeg', quality: 75, encoding: 'base64', clip: { x: 0, y: 0, width: 1920, height: 1080 } })) as string;
+      const mosaic = await turn.catch((err: unknown) => {
+        this.onMosaicError?.(err instanceof Error ? err.message : String(err));
+        return null;
+      });
       return { issues, mosaic, timeline };
     } finally {
       await page.close();
     }
+  }
+
+  /** Aviso cuando el mosaico no se pudo dibujar (para el registro). */
+  onMosaicError?: (message: string) => void;
+
+  private async drawMosaic(page: import('puppeteer').Page, timeline: Stage3dTimeline): Promise<string> {
+    await page.bringToFront();
+    const frames: string[] = [];
+    for (const t of mosaicTimes(timeline)) {
+      await page.evaluate((x: number) => (window as any).__anim.seek(x), t);
+      frames.push((await page.screenshot({ type: 'jpeg', quality: 70, encoding: 'base64' })) as string);
+    }
+    // Mosaico 2×2 a 1920×1080 (cada cuadro a la mitad): una sola imagen para el modelo de visión
+    await page.setContent(`<html><body style="margin:0;display:grid;grid-template-columns:960px 960px;background:#000">${
+      frames.map((f) => `<img src="data:image/jpeg;base64,${f}" style="width:960px;height:540px;display:block">`).join('')}</body></html>`,
+    { waitUntil: 'load' });
+    return (await page.screenshot({ type: 'jpeg', quality: 75, encoding: 'base64', clip: { x: 0, y: 0, width: 1920, height: 1080 } })) as string;
   }
 
   async close(): Promise<void> {

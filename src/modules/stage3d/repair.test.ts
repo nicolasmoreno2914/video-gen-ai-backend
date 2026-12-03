@@ -46,3 +46,23 @@ test('un guion correcto no se toca', () => {
   assert.deepEqual(repairStage3dRaw(raw), []);
   assert.equal(JSON.stringify(raw), before);
 });
+
+test('objeto inexistente → tarjeta con ilustración; write en la oficina → screen; gesto inválido → talk', () => {
+  const raw: Record<string, unknown> = {
+    stage: 'office', pattern: 'steps',
+    pieces: [{ id: 'plato', kind: 'prop', spot: 'desk', prop: 'plate' }, { id: 'guia', kind: 'actor', spot: 'center' }],
+    beats: [
+      { cue: 'Mira la pizarra', actions: [{ do: 'gesture', actor: 'guia', anim: 'point' }] },
+      { cue: 'revisa los peldaños', actions: [{ do: 'stage', name: 'write', args: { text: 'Hola' } }] },
+      { cue: 'usa un pañuelo', actions: [{ do: 'highlight', target: 'plato' }] },
+    ],
+  };
+  repairStage3dRaw(raw);
+  const spec = resolveStage3dSpec(raw, NARR);
+  const plato = spec.pieces.find((p) => p.id === 'plato')!;
+  assert.equal(plato.kind, 'card');
+  assert.ok(plato.image);
+  assert.deepEqual(spec.beats[0].actions[0], { do: 'show', target: 'plato' });
+  assert.equal((spec.beats[0].actions[1] as { anim: string }).anim, 'talk');
+  assert.equal((spec.beats[1].actions[0] as { name: string }).name, 'screen');
+});

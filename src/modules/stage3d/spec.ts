@@ -1,6 +1,9 @@
 import { normalizeToken } from '../slides/reveal-timing';
 import { ALL_SHOTS, PATTERN_DEFS, PATTERNS, PatternDef, PatternId } from './library/patterns';
-import { ArgKind, SHEET_CELL, SHEET_MAX_ROWS, STAGE_DEFS, STAGES, StageDef, StageId, WEARABLES } from './library/stages';
+import {
+  ArgKind, SHEET_CELL, SHEET_MAX_ROWS, STAGE_DEFS, STAGES, StageDef, StageId, WEARABLES,
+  WORLD_COVERS, WORLD_GRID, WORLD_GROUNDS, WORLD_LAYERS, WORLD_LIQUIDS, WORLD_SIZES, WORLD_SKIES,
+} from './library/stages';
 
 // Guion 3D de una escena (tipo de video stage3d). La IA lo escribe en JSON; aquí se valida y se
 // normaliza. Cualquier problema lanza Stage3dSpecError con un mensaje en español pensado para
@@ -34,7 +37,8 @@ export interface Stage3dPiece {
   prop: string | null;
   value: number | null;
   tone: Tone;
-  /** Actores y objetos empiezan visibles; tarjetas, etiquetas y números aparecen con `show`. */
+  /** Actores y objetos empiezan visibles (un objeto cuya primera acción es `show`, no); tarjetas, etiquetas y
+   *  números aparecen con `show`. */
   visible: boolean;
 }
 
@@ -55,10 +59,19 @@ export type Stage3dAction =
 
 export interface Stage3dBeat { cue: string; actions: Stage3dAction[] }
 
+/** Ambiente de una escena de mundo: suelo, capas del subsuelo (de arriba abajo) y cielo. */
+export interface Stage3dWorld {
+  ground: typeof WORLD_GROUNDS[number];
+  layers: Array<typeof WORLD_LAYERS[number]>;
+  sky: typeof WORLD_SKIES[number];
+}
+
 export interface Stage3dSpec {
   stage: StageId;
   pattern: PatternId;
   seed: string;
+  /** Solo en stage "world". */
+  world?: Stage3dWorld;
   pieces: Stage3dPiece[];
   beats: Stage3dBeat[];
 }
@@ -153,6 +166,33 @@ function parseStageArgs(name: string, rawArgs: unknown, kinds: Readonly<Record<s
         out[key] = c;
         break;
       }
+      case 'grid': {
+        const c = str(v, 4).toUpperCase();
+        if (!WORLD_GRID.test(c)) throw new Stage3dSpecError(`${w}: lugar inválido "${String(v)}" (columnas A–G, filas 1–4, p. ej. "C1")`);
+        out[key] = c;
+        break;
+      }
+      case 'size':
+        out[key] = pick(v, WORLD_SIZES, w);
+        break;
+      case 'cover':
+        out[key] = pick(v, WORLD_COVERS, w);
+        break;
+      case 'liquid':
+        out[key] = pick(v, WORLD_LIQUIDS, w);
+        break;
+      case 'level': {
+        const n = num(v, w);
+        if (n < 0.1 || n > 1) throw new Stage3dSpecError(`${w}: el nivel va de 0.1 a 1 (llegó ${n})`);
+        out[key] = n;
+        break;
+      }
+      case 'depth':
+        out[key] = Math.round(num(v, w));
+        break;
+      case 'piece':
+        out[key] = str(v, 30);
+        break;
       case 'rows': {
         if (!Array.isArray(v) || v.length === 0 || v.length > SHEET_MAX_ROWS) {
           throw new Stage3dSpecError(`${w}: se esperan entre 1 y ${SHEET_MAX_ROWS} filas [etiqueta, número]`);
@@ -320,6 +360,63 @@ function checkCues(beats: Stage3dBeat[], narration: string): void {
   });
 }
 
+function parseWorld(v: unknown): Stage3dWorld {
+  const w = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>;
+  const layersRaw = Array.isArray(w.layers) && w.layers.length ? w.layers : ['soil', 'rock'];
+  if (layersRaw.length > 5) throw new Stage3dSpecError('world.layers: máximo 5 capas');
+  return {
+    ground: w.ground == null ? 'grass' : pick(w.ground, WORLD_GROUNDS, 'world.ground'),
+    layers: layersRaw.map((l, i) => pick(l, WORLD_LAYERS, `world.layers[${i + 1}]`)),
+    sky: w.sky == null ? 'day' : pick(w.sky, WORLD_SKIES, 'world.sky'),
+  };
+}
+
+/** Reglas de los procesos del mundo: dónde se pueden hacer y en qué orden. */
+function checkWorld(beats: Stage3dBeat[], pieces: Stage3dPiece[], world: Stage3dWorld): void {
+  const dug = new Set<string>();
+  const drilled = new Set<string>();
+  const grown = new Set<string>();
+  beats.forEach((b, i) => b.actions.forEach((a, j) => {
+    if (a.do !== 'stage') return;
+    const where = `beat ${i + 1} acción ${j + 1} (${a.name})`;
+    const cell = typeof a.args.cell === 'string' ? a.args.cell : '';
+    const front = ['dig', 'roots', 'drill', 'fill', 'flow'];
+    if (front.includes(a.name) && !cell.endsWith('1')) {
+      throw new Stage3dSpecError(`${where}: solo en la fila 1 (el borde del corte, donde se ve bajo tierra); usa p. ej. "${cell[0] ?? 'C'}1"`);
+    }
+    switch (a.name) {
+      case 'dig':
+        if (dug.has(cell)) throw new Stage3dSpecError(`${where}: ya hay un hoyo en ${cell}`);
+        dug.add(cell);
+        break;
+      case 'fill':
+        if (!dug.has(cell)) throw new Stage3dSpecError(`${where}: primero cava el hoyo en ${cell} (dig)`);
+        break;
+      case 'drill': {
+        const d = a.args.depth as number;
+        if (d < 1 || d > world.layers.length) {
+          throw new Stage3dSpecError(`${where}: depth va de 1 a ${world.layers.length} (las capas son: ${world.layers.join(', ')})`);
+        }
+        drilled.add(cell);
+        break;
+      }
+      case 'flow':
+        if (!drilled.has(cell)) throw new Stage3dSpecError(`${where}: primero perfora en ${cell} (drill)`);
+        break;
+      case 'grow': {
+        const id = String(a.args.target);
+        const p = pieces.find((x) => x.id === id);
+        if (!p || p.kind !== 'prop') throw new Stage3dSpecError(`${where}: "${id}" no es un objeto de la escena (kind "prop")`);
+        if (grown.has(id)) throw new Stage3dSpecError(`${where}: "${id}" ya creció`);
+        grown.add(id);
+        break;
+      }
+      default:
+        break;
+    }
+  }));
+}
+
 export function resolveStage3dSpec(raw: unknown, narration: string): Stage3dSpec {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Stage3dSpecError('el guion 3D debe ser un objeto JSON');
   const r = raw as Record<string, unknown>;
@@ -370,9 +467,17 @@ export function resolveStage3dSpec(raw: unknown, narration: string): Stage3dSpec
     return { cue: str(rb.cue, 160), actions };
   });
 
+  // Un objeto cuya primera acción es show empieza oculto (llega cuando se nombra)
+  for (const p of pieces) {
+    if (p.kind !== 'prop') continue;
+    const first = beats.flatMap((b) => b.actions).find((a) => (a.do === 'show' || a.do === 'hide') && a.target === p.id);
+    if (first?.do === 'show') p.visible = false;
+  }
   checkReferences(beats, pieces, stage);
+  const world = stageId === 'world' ? parseWorld(r.world) : undefined;
+  if (world) checkWorld(beats, pieces, world);
   checkCues(beats, narration);
 
   const seed = str(r.seed, 40) || tokens(narration).join(' ').slice(0, 40) || 'stage3d';
-  return { stage: stageId, pattern: patternId, seed, pieces, beats };
+  return { stage: stageId, pattern: patternId, seed, ...(world ? { world } : {}), pieces, beats };
 }

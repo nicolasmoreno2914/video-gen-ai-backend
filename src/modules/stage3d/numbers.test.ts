@@ -7,9 +7,9 @@ import { resolveStage3dSpec, Stage3dSpecError } from './spec';
 
 const SCENES = path.join(__dirname, 'examples');
 
-test('las 5 escenas de referencia no muestran cifras inventadas', () => {
+test('las escenas de referencia no muestran cifras inventadas', () => {
   const files = fs.readdirSync(SCENES).filter((f) => f.endsWith('.json') && !f.endsWith('.classic.json'));
-  assert.equal(files.length, 5);
+  assert.ok(files.length >= 5);
   for (const f of files) {
     const s = JSON.parse(fs.readFileSync(path.join(SCENES, f), 'utf8'));
     assert.doesNotThrow(() => checkStage3dNumbers(resolveStage3dSpec(s.spec, s.narration), s.narration), f);

@@ -1,0 +1,25 @@
+{
+  "id": "mundo-estanque",
+  "title": "Cómo construir un estanque para patos",
+  "narration": "Construir un estanque para patos es más fácil de lo que parece. Primero cava un hoyo redondo en un lugar plano del terreno. Después cúbrelo con una lona plástica gruesa, para que el agua no se filtre en la tierra. Ahora llénalo de agua limpia, casi hasta el borde. Por último suelta a los patos: tendrán dónde nadar y refrescarse todo el día.",
+  "spec": {
+    "stage": "world",
+    "pattern": "steps",
+    "world": { "ground": "grass", "layers": ["soil", "clay", "rock"], "sky": "day" },
+    "pieces": [
+      { "id": "patos", "kind": "prop", "spot": "D1", "prop": "ducks" },
+      { "id": "arbol", "kind": "prop", "spot": "B3", "prop": "tree" },
+      { "id": "casa", "kind": "prop", "spot": "F4", "prop": "house" },
+      { "id": "cerca", "kind": "prop", "spot": "A2", "prop": "fence" },
+      { "id": "lona", "kind": "label", "spot": "F-2", "text": "Lona plástica" },
+      { "id": "nadar", "kind": "label", "spot": "D2", "text": "Nadar y refrescarse", "tone": "correct" }
+    ],
+    "beats": [
+      { "cue": "cava un hoyo redondo", "actions": [{ "do": "stage", "name": "dig", "args": { "cell": "D1", "size": "l" } }, { "do": "shot", "name": "focus" }] },
+      { "cue": "cúbrelo con una lona", "actions": [{ "do": "stage", "name": "cover", "args": { "cell": "D1", "material": "plastic" } }, { "do": "show", "target": "lona" }] },
+      { "cue": "llénalo de agua limpia", "actions": [{ "do": "stage", "name": "fill", "args": { "cell": "D1", "liquid": "water", "level": 0.85 } }, { "do": "hide", "target": "lona" }] },
+      { "cue": "suelta a los patos", "actions": [{ "do": "show", "target": "patos" }, { "do": "shot", "name": "close" }] },
+      { "cue": "dónde nadar y refrescarse", "actions": [{ "do": "show", "target": "nadar" }, { "do": "shot", "name": "wide" }] }
+    ]
+  }
+}

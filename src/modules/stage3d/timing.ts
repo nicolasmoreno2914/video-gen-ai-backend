@@ -37,7 +37,8 @@ export const ACTION_SECONDS = {
 } as const;
 
 /** Acciones que van "al ritmo de la voz" (escribir, teclear, llenar filas): se estiran hasta el siguiente beat. */
-export const PROGRESSIVE = new Set(['write', 'screen', 'type_formula', 'fill']);
+/** (dig, grow, roots, drill, flow, cover: procesos de las escenas de mundo.) */
+export const PROGRESSIVE = new Set(['write', 'screen', 'type_formula', 'fill', 'dig', 'grow', 'roots', 'drill', 'cover']);
 export const MAX_PROGRESSIVE = 6;
 const PROGRESSIVE_GAP = 0.4;
 
@@ -60,6 +61,16 @@ function stageSeconds(a: Extract<Stage3dAction, { do: 'stage' }>): number {
       return clamp(0.3 + 0.3 * (Array.isArray(a.args.rows) ? a.args.rows.length : 1), 0.6, 2.0);
     case 'chart_bars':
       return 1.5;
+    // Escenas de mundo: duración mínima (se estiran hasta el siguiente beat; flow sigue sin fin)
+    case 'dig':
+    case 'grow':
+    case 'roots':
+    case 'drill':
+      return 2.0;
+    case 'cover':
+      return 1.4;
+    case 'flow':
+      return 1.0;
     case 'result':
       return 1.0;
     default:

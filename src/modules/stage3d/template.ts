@@ -99,7 +99,7 @@ html,body{width:1920px;height:1080px;overflow:hidden;background:#000}
 
 const CHALK_FONT = 'https://fonts.googleapis.com/css2?family=Caveat:wght@700&display=swap';
 
-const RUNTIME_FILES = ['core.js', 'props.js', 'actors.js', 'overlay.js'];
+const RUNTIME_FILES = ['core.js', 'props.js', 'props-world.js', 'actors.js', 'overlay.js'];
 
 export function buildStage3dTemplate(
   spec: Stage3dSpec,

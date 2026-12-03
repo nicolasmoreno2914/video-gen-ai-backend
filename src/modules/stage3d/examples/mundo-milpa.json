@@ -1,0 +1,27 @@
+{
+  "id": "mundo-milpa",
+  "title": "La milpa: tres cultivos que se ayudan",
+  "narration": "La milpa es una forma antigua de sembrar tres cultivos juntos. Primero se siembran las semillas de maíz, fríjol y calabaza en el mismo lugar. El maíz crece alto y le sirve de tutor al fríjol, que se enreda en él. Bajo tierra, las raíces del fríjol guardan nitrógeno, que alimenta a las otras plantas. Y las hojas grandes de la calabaza cubren el suelo: guardan la humedad y no dejan crecer la maleza.",
+  "spec": {
+    "stage": "world",
+    "pattern": "parts",
+    "world": { "ground": "farm", "layers": ["soil", "clay"], "sky": "day" },
+    "pieces": [
+      { "id": "semillas", "kind": "prop", "spot": "C1", "prop": "seeds" },
+      { "id": "maiz", "kind": "prop", "spot": "D1", "prop": "corn" },
+      { "id": "frijol", "kind": "prop", "spot": "E1", "prop": "beans" },
+      { "id": "calabaza", "kind": "prop", "spot": "C2", "prop": "squash" },
+      { "id": "nitrogeno", "kind": "label", "spot": "E-1", "text": "Nitrógeno" },
+      { "id": "humedad", "kind": "label", "spot": "B2", "text": "Guarda la humedad", "tone": "correct" }
+    ],
+    "beats": [
+      { "cue": "se siembran las semillas", "actions": [{ "do": "show", "target": "semillas" }, { "do": "shot", "name": "close" }] },
+      { "cue": "El maíz crece alto", "actions": [{ "do": "hide", "target": "semillas" }, { "do": "stage", "name": "grow", "args": { "target": "maiz" } }, { "do": "shot", "name": "two_shot" }] },
+      { "cue": "le sirve de tutor", "actions": [{ "do": "stage", "name": "grow", "args": { "target": "frijol" } }] },
+      { "cue": "las raíces del fríjol", "actions": [{ "do": "stage", "name": "roots", "args": { "cell": "E1" } }, { "do": "shot", "name": "focus" }] },
+      { "cue": "guardan nitrógeno", "actions": [{ "do": "show", "target": "nitrogeno" }] },
+      { "cue": "las hojas grandes de la calabaza", "actions": [{ "do": "stage", "name": "grow", "args": { "target": "calabaza" } }, { "do": "shot", "name": "wide" }] },
+      { "cue": "guardan la humedad", "actions": [{ "do": "show", "target": "humedad" }] }
+    ]
+  }
+}

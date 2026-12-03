@@ -1,11 +1,13 @@
 // Catálogo de escenarios 3D: qué lugares con nombre (spots), objetos y acciones propias tiene cada
 // uno. La IA solo puede usar lo que está aquí; el dibujo de cada escenario vive en runtime/stage-*.js.
 
-export const STAGES = ['classroom', 'office', 'spreadsheet'] as const;
+export const STAGES = ['classroom', 'office', 'spreadsheet', 'world'] as const;
 export type StageId = typeof STAGES[number];
 
 /** Tipo de cada argumento de una acción propia del escenario. */
-export type ArgKind = 'text40' | 'text30' | 'cell' | 'number' | 'rows';
+export type ArgKind = 'text40' | 'text30' | 'cell' | 'number' | 'rows'
+  // escenas de mundo
+  | 'grid' | 'size' | 'cover' | 'liquid' | 'level' | 'piece' | 'depth';
 
 export interface StageDef {
   id: StageId;
@@ -23,12 +25,27 @@ export interface StageDef {
   /** Para el prompt de la IA (en español): para qué temas sirve el escenario. */
   use: string;
   /** Para el prompt: qué es cada lugar. Toda entrada de `spots` debe tener nota (lo prueba library.test). */
+  /** Si existe, el prompt usa este resumen en vez de listar cada lugar (cuadrículas). */
+  spotSummary?: string;
   spotNotes: Readonly<Record<string, string>>;
   /** Para el prompt: qué hace cada acción propia. */
   actionNotes: Readonly<Record<string, string>>;
   /** Para el prompt: qué muestra cada toma en este escenario (las que no estén: "general"). */
   shotNotes: Readonly<Record<string, string>>;
 }
+
+
+/** Escenas de mundo: cuadrícula del terreno. Columnas A–G (izquierda a derecha), filas 1–4 (1 = borde
+ * del corte, al frente; 4 = al fondo). Bajo tierra, en la cara del corte: "B-3" = columna B, capa 3 (textos). */
+export const WORLD_COLS = ['A', 'B', 'C', 'D', 'E', 'F', 'G'] as const;
+export const WORLD_GRID = /^[A-G][1-4]$/;
+const WORLD_SPOTS = WORLD_COLS.flatMap((c) => [...[1, 2, 3, 4].map((r) => `${c}${r}`), ...[1, 2, 3, 4, 5].map((l) => `${c}-${l}`)]);
+export const WORLD_GROUNDS = ['grass', 'dirt', 'farm', 'sand', 'concrete'] as const;
+export const WORLD_LAYERS = ['soil', 'clay', 'rock', 'sand', 'gravel', 'water', 'oil'] as const;
+export const WORLD_SKIES = ['day', 'sunset', 'cloudy'] as const;
+export const WORLD_LIQUIDS = ['water', 'oil', 'mud'] as const;
+export const WORLD_COVERS = ['plastic', 'mulch', 'gravel', 'concrete'] as const;
+export const WORLD_SIZES = ['s', 'm', 'l'] as const;
 
 export const STAGE_DEFS: Record<StageId, StageDef> = {
   classroom: {
@@ -109,6 +126,39 @@ export const STAGE_DEFS: Record<StageId, StageDef> = {
       chart_bars: 'levanta el gráfico de barras con las filas de fill (usa la toma right para verlo): {}',
     },
     shotNotes: { focus: 'la hoja', over_shoulder: 'la hoja en ángulo', left: 'la hoja', right: 'el gráfico', close: 'la barra de fórmulas y las filas 1–6 (las filas 7 y 8 quedan bajo los subtítulos)' },
+  },
+  world: {
+    id: 'world',
+    spots: WORLD_SPOTS,
+    props: ['duck', 'ducks', 'corn', 'beans', 'squash', 'seeds', 'tree', 'rock', 'house', 'pumpjack', 'tank', 'truck', 'tractor', 'cow', 'fence', 'barrel'],
+    actions: {
+      dig: { cell: 'grid', size: 'size' },
+      cover: { cell: 'grid', material: 'cover' },
+      fill: { cell: 'grid', liquid: 'liquid', level: 'level' },
+      roots: { cell: 'grid' },
+      drill: { cell: 'grid', depth: 'depth' },
+      flow: { cell: 'grid', liquid: 'liquid' },
+      grow: { target: 'piece' },
+    },
+    maxPieces: 10,
+    surfaces: [],
+    aliases: { center: 'D2', left: 'B2', right: 'F2', front: 'D1', back: 'D4' },
+    use: 'Escena de mundo: el lugar mismo del tema (campo, finca, estanque, pozo, obra, terreno) con el suelo en corte para ver lo que hay debajo; procesos que ocurren con la voz (cavar, llenar, crecer, perforar, fluir).',
+    spotNotes: Object.fromEntries(WORLD_SPOTS.map((s) => [s, s.includes('-')
+      ? `bajo tierra, en la cara del corte: columna ${s[0]}, capa ${s.slice(2)} (solo etiquetas o números)`
+      : `terreno, columna ${s[0]} (A izquierda … G derecha), fila ${s[1]} (${s[1] === '1' ? 'borde del corte, al frente' : s[1] === '4' ? 'al fondo' : 'en medio'})`])),
+    spotSummary: 'cuadrícula del terreno "A1" … "G4": columnas A (izquierda) a G (derecha), filas 1 (borde del corte, al frente) a 4 (al fondo). '
+      + 'Bajo tierra, en la cara del corte: "B-3" = columna B, capa 3 de world.layers (solo etiquetas o números).',
+    actionNotes: {
+      dig: 'cava un hoyo en el borde del corte (solo fila 1) y se ve en corte: {"cell": "C1", "size": "s|m|l"}',
+      cover: 'cubre un hoyo cavado o un lugar del terreno: {"cell": "C1", "material": "plastic|mulch|gravel|concrete"}',
+      fill: 'llena un hoyo cavado hasta un nivel (0 a 1): {"cell": "C1", "liquid": "water|oil|mud", "level": 0.8}',
+      roots: 'raíces que crecen bajo una planta, vistas en el corte (fila 1): {"cell": "C1"}',
+      drill: 'perfora un tubo desde el terreno hasta una capa del subsuelo (1 = la primera; fila 1): {"cell": "D1", "depth": 3}',
+      flow: 'un líquido sube por un tubo perforado: {"cell": "D1", "liquid": "oil|water"}',
+      grow: 'un objeto (planta, árbol, cultivo) crece desde el suelo: {"target": id}',
+    },
+    shotNotes: { wide: 'el lugar completo, terreno y corte', focus: 'de frente al corte, donde ocurre el proceso', close: 'a ras del suelo, junto a lo que pasa', over_shoulder: 'desde atrás y arriba', two_shot: 'media distancia' },
   },
 };
 

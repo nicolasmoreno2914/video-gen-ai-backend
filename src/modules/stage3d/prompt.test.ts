@@ -23,7 +23,8 @@ test('el prompt del escritor menciona todo lo del catálogo', () => {
   const p = stage3dSpecPrompt();
   const must = [
     ...STAGES, ...PATTERNS, ...ALL_SHOTS, ...PIECE_KINDS, ...GESTURES,
-    ...STAGES.flatMap((s) => [...STAGE_DEFS[s].spots, ...STAGE_DEFS[s].props, ...Object.keys(STAGE_DEFS[s].actions)]),
+    // (los lugares de una cuadrícula van resumidos en spotSummary)
+    ...STAGES.flatMap((s) => [...(STAGE_DEFS[s].spotSummary ? [] : STAGE_DEFS[s].spots), ...STAGE_DEFS[s].props, ...Object.keys(STAGE_DEFS[s].actions)]),
     'show', 'hide', 'highlight', 'point', 'walk', 'gesture', 'wear', 'stamp', 'count', 'mark', 'shot', 'stage', 'scene_image',
   ];
   for (const m of must) assert.match(p, new RegExp(`\\b${m}\\b`), `falta "${m}" en el prompt`);
@@ -37,7 +38,7 @@ test('el prompt del director nombra los escenarios y patrones', () => {
 
 test('los ejemplos del prompt son guiones válidos', () => {
   const dir = path.join(__dirname, 'examples');
-  for (const id of ['lavado-manos', 'epp-seguridad', 'excel-suma']) {
+  for (const id of ['lavado-manos', 'epp-seguridad', 'excel-suma', 'mundo-estanque']) {
     const s = JSON.parse(fs.readFileSync(path.join(dir, `${id}.json`), 'utf8'));
     assert.doesNotThrow(() => resolveStage3dSpec(s.spec, s.narration), id);
   }

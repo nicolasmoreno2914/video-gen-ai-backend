@@ -12,14 +12,16 @@ test('cada escenario tiene su runtime con todos sus lugares y las 7 tomas', () =
     const file = path.join(RUNTIME, `stage-${id}.js`);
     assert.ok(fs.existsSync(file), `falta ${file}`);
     const code = fs.readFileSync(file, 'utf8');
-    for (const spot of STAGE_DEFS[id].spots) assert.match(code, new RegExp(`\\b${spot}:\\s`), `${id}: falta el lugar ${spot}`);
-    for (const shot of ALL_SHOTS) assert.match(code, new RegExp(`\\b${shot}:\\s*\\{\\s*pos`), `${id}: falta la toma ${shot}`);
+    // El mundo arma su cuadrícula de lugares en código (A0–G4)
+    if (id !== 'world') for (const spot of STAGE_DEFS[id].spots) assert.match(code, new RegExp(`\\b${spot}:\\s`), `${id}: falta el lugar ${spot}`);
+    // (El mundo calcula sus tomas según el sujeto: basta con que defina cada nombre)
+    for (const shot of ALL_SHOTS) assert.match(code, new RegExp(id === 'world' ? `\\b${shot}:\\s` : `\\b${shot}:\\s*\\{\\s*pos`), `${id}: falta la toma ${shot}`);
     for (const action of Object.keys(STAGE_DEFS[id].actions)) assert.match(code, new RegExp(`'${action}'`), `${id}: falta la acción ${action}`);
   }
 });
 
 test('los objetos de cada escenario existen en props.js', () => {
-  const code = fs.readFileSync(path.join(RUNTIME, 'props.js'), 'utf8');
+  const code = fs.readFileSync(path.join(RUNTIME, 'props.js'), 'utf8') + fs.readFileSync(path.join(RUNTIME, 'props-world.js'), 'utf8');
   for (const id of STAGES) for (const p of STAGE_DEFS[id].props) assert.match(code, new RegExp(`case '${p}'`), `${id}: falta el objeto ${p}`);
 });
 

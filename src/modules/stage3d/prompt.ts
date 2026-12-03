@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { illustrationCatalogText } from '../slides/motion/assets';
 import { ALL_SHOTS, PATTERN_DEFS, PATTERNS } from './library/patterns';
-import { STAGE_DEFS, STAGES, WEARABLES } from './library/stages';
+import { STAGE_DEFS, STAGES, WEARABLES, WORLD_GROUNDS, WORLD_LAYERS, WORLD_SKIES } from './library/stages';
 import { GESTURES, MAX_ACTIONS_PER_BEAT, MAX_BIG_ACTIONS_PER_BEAT, TEXT_MAX } from './spec';
 
 // Prompts del director 3D. Se generan del catálogo (escenarios, lugares, acciones, patrones,
@@ -20,7 +20,7 @@ const SHOT_NOTES: Record<string, string> = {
 
 function stageBlock(id: typeof STAGES[number]): string {
   const st = STAGE_DEFS[id];
-  const spots = st.spots.map((s) => `    - ${s}: ${st.spotNotes[s]}`).join('\n');
+  const spots = st.spotSummary ? `    ${st.spotSummary}` : st.spots.map((s) => `    - ${s}: ${st.spotNotes[s]}`).join('\n');
   const actions = Object.keys(st.actions).map((a) => `    - ${a}: ${st.actionNotes[a]}`).join('\n');
   const shots = ALL_SHOTS.map((s) => `${s} (${st.shotNotes[s] ?? SHOT_NOTES[s]})`).join(', ');
   return `- "${id}": ${st.use}
@@ -55,8 +55,10 @@ ${patternBlock()}
 REGLAS:
 1. Casi todas las escenas van en 3D. "classic" SOLO si es la portada, una demostración de software o una pregunta
    de práctica, o si la narración no tiene NADA que se pueda mostrar.
-2. "spreadsheet" SOLO para Excel o una tabla de cifras. "office" para el trabajo, la atención, la seguridad laboral.
-   "classroom" para todo lo demás.
+2. "world" cuando la escena trata de un LUGAR o un PROCESO FÍSICO que se puede mostrar estando ahí: campo, cultivo,
+   finca, estanque, pozo, obra, terreno, subsuelo, agua, construcción, extracción (lo que pasa bajo tierra se ve en
+   corte). "spreadsheet" SOLO para Excel o una tabla de cifras. "office" para el trabajo, la atención, la seguridad
+   laboral. "classroom" para explicaciones abstractas (conceptos, normas, pasos de algo que no es un lugar).
 3. Varía: no uses el mismo escenario con el mismo patrón en tres escenas seguidas.
 4. "scene_image": true si una imagen ilustrativa de la escena ayudaría (va en una tarjeta grande); false si no.
 Responde SOLO JSON: {"scenes": [{"scene_order": 2, "stage": "classroom", "pattern": "steps", "idea": "qué se ve, en una frase",
@@ -67,7 +69,7 @@ let examples = '';
 function exampleBlock(): string {
   if (!examples) {
     const dir = path.join(__dirname, 'examples');
-    examples = ['lavado-manos', 'epp-seguridad', 'excel-suma'].map((id) => {
+    examples = ['lavado-manos', 'epp-seguridad', 'excel-suma', 'mundo-estanque'].map((id) => {
       const s = JSON.parse(fs.readFileSync(path.join(dir, `${id}.json`), 'utf8')) as { narration: string; spec: unknown };
       return `NARRACIÓN: ${s.narration}\nGUION 3D: ${JSON.stringify(s.spec)}`;
     }).join('\n\n');
@@ -84,6 +86,9 @@ export function stage3dSpecPrompt(): string {
 No escribes posiciones ni cámaras: eliges LUGARES con nombre, PIEZAS y ACCIONES de un catálogo cerrado.
 
 FORMATO: {"stage": "...", "pattern": "...", "pieces": [...], "beats": [...]}
+Solo con stage "world", además: "world": {"ground": ${WORLD_GROUNDS.join(' | ')}, "layers": [capas del subsuelo de arriba
+abajo, 1 a 5, de: ${WORLD_LAYERS.join(', ')}], "sky": ${WORLD_SKIES.join(' | ')}}. En "world" no hay presentador ni pizarra: el
+tema ES el lugar; muestra los procesos (cavar, llenar, crecer, perforar, fluir) y usa etiquetas cortas.
 
 ESCENARIOS:
 ${STAGES.map(stageBlock).join('\n')}
@@ -125,7 +130,8 @@ REGLAS:
    (unas 6 palabras) entre un cue y el siguiente.
 5. Usa EXACTAMENTE el escenario y el patrón que te indican.
 6. Si te dan "scene_image", úsala en una tarjeta grande (en una superficie) cuando se hable de lo que muestra.
-7. Tarjetas en superficies (pizarra, tablero, pantalla); etiquetas y números en lugares de piso. En la oficina, desk y
+7. Tarjetas en superficies (pizarra, tablero, pantalla); etiquetas y números en lugares de piso. Los objetos (prop)
+   deben ser EXACTAMENTE de la lista del escenario elegido. En la oficina, desk y
    chair están juntos: no pongas etiquetas o números en los dos.
 8. Hoja de cálculo: fill empieza en la fila 2, así que con N filas el total va en la fila N + 2 (4 filas → "B6").
 

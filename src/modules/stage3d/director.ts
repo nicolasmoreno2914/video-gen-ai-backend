@@ -184,6 +184,7 @@ export async function directStage3dScenes(scenes: Stage3dSceneInput[], opts: Sta
         if (issues.length) {
           throw new Stage3dSpecError(issues.slice(0, 6).map((i) => `${i.kind} en t=${i.t.toFixed(1)} s: ${i.detail}`).join('; '));
         }
+        // (Sin mosaico —falló la captura— se acepta sin revisión visual: ya pasó la distribución)
         if (opts.vision && mosaic) {
           const verdict = await opts.vision(mosaic, `${VISION_PROMPT}\n\nTÍTULO: ${p.scene.title}\nNARRACIÓN: ${narration}`)
             .catch((err: unknown) => {
