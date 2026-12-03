@@ -19,74 +19,6 @@
 
   function pick(rand, list) { return list[Math.floor(rand() * list.length)]; }
 
-  // ---------- objetos (props): base en y=0 local, ~0,3–0,45 m ----------
-  function makeProp(ctx, name) {
-    var THREE = ctx.THREE, kit = ctx.kit;
-    var g = new THREE.Group();
-    var add = function (m) { g.add(m); return m; };
-    switch (name) {
-      case 'book':
-        add(kit.box(0.34, 0.06, 0.24, '#C2410C', [0, 0, 0]));
-        add(kit.box(0.32, 0.05, 0.23, '#1D4ED8', [0.01, 0.06, 0]));
-        add(kit.box(0.3, 0.05, 0.22, '#15803D', [-0.01, 0.11, 0.01]));
-        break;
-      case 'globe': {
-        add(kit.cyl(0.09, 0.11, 0.04, '#6B4F3A', [0, 0, 0]));
-        add(kit.box(0.025, 0.12, 0.025, '#6B4F3A', [0, 0.04, 0]));
-        var s = new THREE.Mesh(new THREE.IcosahedronGeometry(0.15, 1), kit.mat('#3B82F6'));
-        s.position.y = 0.3;
-        s.castShadow = true;
-        add(s);
-        var land = new THREE.Mesh(new THREE.IcosahedronGeometry(0.152, 1), kit.mat('#22C55E', { transparent: true, opacity: 0.9 }));
-        land.position.y = 0.3;
-        land.scale.set(0.7, 1, 0.75);
-        land.rotation.set(0.4, 0.9, 0.2);
-        add(land);
-        break;
-      }
-      case 'plant':
-        add(kit.cyl(0.11, 0.08, 0.18, '#B45309', [0, 0, 0]));
-        [[0, 0.3, 0, 0.16], [0.08, 0.26, 0.05, 0.12], [-0.08, 0.27, -0.03, 0.13], [0.02, 0.4, -0.02, 0.1]].forEach(function (l) {
-          add(kit.box(l[3], l[3], l[3], '#16A34A', [l[0], l[1] - l[3] / 2, l[2]]));
-        });
-        break;
-      case 'laptop': {
-        add(kit.box(0.4, 0.025, 0.28, '#9CA3AF', [0, 0, 0]));
-        var scr = kit.box(0.4, 0.26, 0.02, '#374151', null);
-        scr.position.set(0, 0.15, -0.13);
-        scr.rotation.x = -0.25;
-        add(scr);
-        var glow = kit.box(0.36, 0.22, 0.005, '#93C5FD', null);
-        glow.material = kit.mat('#93C5FD', { emissive: '#3B82F6', emissiveIntensity: 0.4 });
-        glow.position.set(0, 0.15, -0.118);
-        glow.rotation.x = -0.25;
-        add(glow);
-        break;
-      }
-      case 'clock':
-        add(kit.box(0.12, 0.03, 0.12, '#374151', [0, 0, 0]));
-        var face = kit.cyl(0.16, 0.16, 0.06, '#F9FAFB', null, 24);
-        face.rotation.x = Math.PI / 2;
-        face.position.set(0, 0.2, 0);
-        add(face);
-        var hand1 = kit.box(0.015, 0.1, 0.01, '#111827', null);
-        hand1.position.set(0, 0.24, 0.035);
-        add(hand1);
-        var hand2 = kit.box(0.07, 0.015, 0.01, '#111827', null);
-        hand2.position.set(0.03, 0.2, 0.035);
-        add(hand2);
-        break;
-      case 'trophy':
-        add(kit.box(0.18, 0.06, 0.18, '#78350F', [0, 0, 0]));
-        add(kit.cyl(0.03, 0.04, 0.1, '#EAB308', [0, 0.06, 0]));
-        add(kit.cyl(0.12, 0.06, 0.16, '#FACC15', [0, 0.16, 0]));
-        break;
-      default:
-        return null;
-    }
-    return g;
-  }
-
   S3D.stages.classroom = function (ctx) {
     var THREE = ctx.THREE, kit = ctx.kit, scene = ctx.scene, rand = ctx.rand;
 
@@ -166,7 +98,7 @@
     rightDecor(4.4);
     if (rand() < 0.7) wallClockAt(pick(rand, [-2.95, 3.1]));
     if (rand() < 0.75) {
-      var plant = makeProp(ctx, 'plant');
+      var plant = S3D.props.make(ctx, 'plant');
       plant.scale.setScalar(2.4);
       plant.position.set(pick(rand, [5.8, -6.0]), 0, -2.6);
       scene.add(plant);
@@ -236,7 +168,7 @@
       spots: spots,
       shots: shots,
       makeProp: function (name, spot) {
-        var p = makeProp(ctx, name);
+        var p = S3D.props.make(ctx, name);
         if (p) p.scale.setScalar(spot.propScale || 1);
         return p;
       },

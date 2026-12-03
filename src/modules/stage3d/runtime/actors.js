@@ -97,6 +97,7 @@
     for (var bt = 0.8 + rand() * 2; bt < 600; bt += 3 + rand() * 2) blinks.push(bt);
     var phase = rand() * TAU;
 
+    var soloActor = ctx.cfg.spec.pieces.filter(function (p) { return p.kind === 'actor'; }).length === 1;
     var a = { root: root, home: null, id: opts.id, joints: { R: R, L: L, head: head, body: body } };
 
     // ---- estado en t ----
@@ -189,7 +190,8 @@
       L.el.rotation.x = -0.15;
 
       // Habla: el presentador principal mueve la boca y, si está libre, las manos mientras suena la voz
-      if (opts.index === 0) {
+      // (solo si es el único actor: con dos o más son personajes de una situación, no narradores)
+      if (opts.index === 0 && soloActor) {
         var sp = 0;
         (c.cfg.timeline.speech || []).forEach(function (r) { sp = Math.max(sp, M.bell(t, r[0] - 0.1, r[1] + 0.15, 0.2, 0.3)); });
         if (sp > 0) {

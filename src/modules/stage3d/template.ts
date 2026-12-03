@@ -77,6 +77,8 @@ html,body{width:1920px;height:1080px;overflow:hidden;background:#000}
 .ov-chalk .ov-chalk-text{width:100%;height:100%;display:flex;align-items:center;justify-content:center;
   font-family:'Caveat',cursive;font-weight:700;font-size:72px;color:rgba(248,250,252,.93);white-space:nowrap;
   text-shadow:0 0 2px rgba(255,255,255,.35)}
+.ov-screen .ov-screen-text{width:100%;height:100%;display:flex;align-items:center;justify-content:center;
+  background:rgba(15,23,42,.85);border-radius:10px;font:700 34px 'Inter',sans-serif;color:#E2E8F0;white-space:nowrap}
 .ov-stamp{position:absolute;left:50%;top:26px;padding:10px 40px;border:7px solid var(--tone,#14161A);border-radius:20px;
   background:rgba(255,255,255,.94);color:var(--tone,#14161A);font:900 64px 'Nunito',sans-serif;letter-spacing:2px;
   white-space:nowrap;visibility:hidden;transform-origin:50% 50%;box-shadow:0 12px 30px rgba(0,0,0,.25)}
@@ -84,7 +86,7 @@ html,body{width:1920px;height:1080px;overflow:hidden;background:#000}
 
 const CHALK_FONT = 'https://fonts.googleapis.com/css2?family=Caveat:wght@700&display=swap';
 
-const RUNTIME_FILES = ['core.js', 'actors.js', 'overlay.js'];
+const RUNTIME_FILES = ['core.js', 'props.js', 'actors.js', 'overlay.js'];
 
 export function buildStage3dTemplate(
   spec: Stage3dSpec,

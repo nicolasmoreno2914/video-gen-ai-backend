@@ -28,7 +28,7 @@ export const STAGE_DEFS: Record<StageId, StageDef> = {
   },
   office: {
     id: 'office',
-    spots: ['screen', 'desk', 'whiteboard', 'door', 'left', 'center', 'right', 'chair'],
+    spots: ['screen', 'desk', 'whiteboard_left', 'whiteboard_right', 'door', 'left', 'center', 'right', 'chair'],
     props: ['laptop', 'phone', 'folder', 'coffee', 'plant', 'printer', 'helmet', 'vest', 'gloves'],
     actions: { screen: { text: 'text40' } },
     maxPieces: 8,

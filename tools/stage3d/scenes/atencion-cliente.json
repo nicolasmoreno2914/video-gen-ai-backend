@@ -1,0 +1,24 @@
+{
+  "id": "atencion-cliente",
+  "title": "Atención al cliente: así no, así sí",
+  "narration": "Atender bien a un cliente empieza desde el primer segundo. Imagina que llega una clienta con una pregunta. Si el empleado sigue mirando su computador y no la saluda, la clienta se siente ignorada. Eso es justo lo que no debemos hacer. En cambio, si el empleado levanta la mirada, sonríe y la saluda por su nombre, la clienta se siente bienvenida. Luego escucha su pregunta con atención y confirma que entendió. Así se construye la confianza.",
+  "spec": {
+    "stage": "office",
+    "pattern": "right_wrong",
+    "pieces": [
+      { "id": "empleado", "kind": "actor", "spot": "chair" },
+      { "id": "clienta", "kind": "actor", "spot": "door" },
+      { "id": "mal", "kind": "card", "spot": "whiteboard_left", "text": "Ignorar al cliente", "image": "face-with-rolling-eyes", "tone": "incorrect" },
+      { "id": "bien", "kind": "card", "spot": "whiteboard_right", "text": "Saludar y sonreír", "image": "waving-hand", "tone": "correct" },
+      { "id": "pc", "kind": "prop", "spot": "desk", "prop": "laptop" }
+    ],
+    "beats": [
+      { "cue": "llega una clienta", "actions": [{ "do": "walk", "actor": "clienta", "to": "center" }] },
+      { "cue": "no la saluda", "actions": [{ "do": "show", "target": "mal" }, { "do": "gesture", "actor": "clienta", "anim": "think" }] },
+      { "cue": "no debemos hacer", "actions": [{ "do": "shot", "name": "left" }, { "do": "mark", "target": "mal", "as": "incorrect" }, { "do": "stamp", "text": "ASÍ NO", "tone": "incorrect" }] },
+      { "cue": "levanta la mirada", "actions": [{ "do": "shot", "name": "wide" }, { "do": "gesture", "actor": "empleado", "anim": "talk" }, { "do": "show", "target": "bien" }] },
+      { "cue": "se siente bienvenida", "actions": [{ "do": "gesture", "actor": "clienta", "anim": "nod" }, { "do": "mark", "target": "bien", "as": "correct" }] },
+      { "cue": "se construye la confianza", "actions": [{ "do": "stamp", "text": "¡ASÍ SÍ!", "tone": "correct" }, { "do": "gesture", "actor": "empleado", "anim": "celebrate" }] }
+    ]
+  }
+}
