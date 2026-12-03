@@ -4,7 +4,7 @@ import { resolveStage3dSpec } from '../../src/modules/stage3d/spec';
 import { buildStage3dTemplate, resolveImages } from '../../src/modules/stage3d/template';
 import { buildTimeline } from '../../src/modules/stage3d/timing';
 import type { BenchScene } from './bench';
-import { fakeWordTimings } from './fake-timings';
+import { fakeWordTimings } from '../../src/modules/stage3d/estimated-timings';
 
 // Escribe el HTML listo de cada escena de referencia + su duración (para dibujarlas en Modal).
 // Uso: npx ts-node tools/stage3d/export-html.ts <carpeta de salida> [id de escena ...]

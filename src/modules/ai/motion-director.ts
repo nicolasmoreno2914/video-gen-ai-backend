@@ -3,7 +3,7 @@ import { GeneratedScene, GeneratedScript } from '../../common/types';
 import { illustrationCatalogText } from '../slides/motion/assets';
 import { MotionPreview } from '../slides/motion/preview';
 import { MotionSpec, MotionSpecError } from '../slides/motion/spec';
-import { numberToSpanish } from '../slides/reveal-timing';
+import { norm, numbersIn, unsaidNumbers } from './narration-numbers';
 import { SIGNS } from '../slides/motion/signs';
 import { prepareMotionSpec } from '../slides/motion/auto-layout';
 
@@ -112,9 +112,6 @@ REGLAS:
 Responde SOLO el JSON.`;
 }
 
-const norm = (t: string): string =>
-  t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9ñ%]+/g, ' ').trim();
-
 /** Cues literales y en orden; lanza MotionSpecError con el detalle para la IA. */
 function checkCues(raw: Record<string, unknown>, narration: string): void {
   const text = norm(narration);
@@ -133,36 +130,8 @@ function checkCues(raw: Record<string, unknown>, narration: string): void {
   });
 }
 
-/** Números de un texto: "1.200.000" → 1200000, "4,5" → 4.5, "60 %" → 60. */
-function numbersIn(text: string): number[] {
-  return (text.match(/\d[\d.,]*/g) ?? []).map((raw) => {
-    const t = raw.replace(/[.,]$/, '');
-    // Punto o coma seguidos de 3 cifras son separadores de miles; si no, coma decimal
-    const n = /^\d{1,3}([.,]\d{3})+$/.test(t) ? Number(t.replace(/[.,]/g, '')) : Number(t.replace(',', '.'));
-    return n;
-  }).filter((n) => Number.isFinite(n));
-}
-
-/** ¿La narración dice esta cifra (con números o con palabras)? */
-function said(n: number, digits: Set<number>, words: string): boolean {
-  if (digits.has(n)) return true;
-  // Del 0 al 10 suelen ser pasos, puestos o cantidades obvias ("Paso 2")
-  if (Number.isInteger(n) && n >= 0 && n <= 10) return true;
-  if (!Number.isInteger(n) || n < 0) return false;
-  const inWords = (x: number): boolean => x < 1_000_000 && ` ${words} `.includes(` ${numberToSpanish(x)} `);
-  if (n < 1_000_000) return inWords(n);
-  // Millones: "un millón doscientos mil", "un millón 200000", "3 millones"
-  const m = Math.floor(n / 1_000_000);
-  const r = n % 1_000_000;
-  const hasMillion = /\bmillon(es)?\b/.test(words);
-  const millionsOk = m === 1 ? /\bun millon\b/.test(words) : digits.has(m) || inWords(m);
-  return hasMillion && millionsOk && (r === 0 || digits.has(r) || inWords(r));
-}
-
 /** Toda cifra en pantalla debe decirla la narración de la escena: la animación no inventa datos. */
 export function checkNumbers(spec: MotionSpec, narration: string): void {
-  const digits = new Set(numbersIn(narration));
-  const words = norm(narration);
   const shown: Array<[number, string]> = [];
   for (const el of spec.elements) {
     if (el.type === 'number') {
@@ -179,7 +148,7 @@ export function checkNumbers(spec: MotionSpec, narration: string): void {
       if (a.do === 'connect' && a.label) for (const n of numbersIn(a.label)) shown.push([n, `${a.from}→${a.to}`]);
     }
   }
-  const wrong = shown.filter(([n]) => !said(n, digits, words));
+  const wrong = unsaidNumbers(shown, narration);
   if (wrong.length) {
     throw new MotionSpecError(wrong.map(([n, id]) => `la cifra ${n.toLocaleString('es-CO')} de "${id}" no aparece en la narración`).join('; ') +
       ': usa solo cifras que se dicen en esta escena');

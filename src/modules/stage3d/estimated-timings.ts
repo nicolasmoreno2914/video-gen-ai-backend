@@ -1,6 +1,7 @@
-import { WordTiming } from '../../src/modules/slides/reveal-timing';
+import { WordTiming } from '../slides/reveal-timing';
 
-// Tiempos por palabra simulados (sin voz ni Whisper, costo $0): 122 palabras por minuto, que es el
+// Tiempos por palabra estimados (sin voz ni Whisper, costo $0). Los usa el director 3D para revisar
+// la distribución antes de que exista la voz, y el banco de pruebas. Ritmo: 122 palabras por minuto, que es el
 // ritmo real medido en los videos, con pausas tras puntos (0,35 s) y comas (0,15 s).
 
 const WPM = 122;

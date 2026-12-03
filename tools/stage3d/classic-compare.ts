@@ -5,7 +5,7 @@ import { prepareMotionSpec } from '../../src/modules/slides/motion/auto-layout';
 import { buildMotionTemplate } from '../../src/modules/slides/motion/motion.template';
 import { launchStage3dBrowser } from '../../src/modules/stage3d/browser';
 import { buildSubtitleCues } from '../../src/modules/renderer/subtitles';
-import { fakeWordTimings } from './fake-timings';
+import { fakeWordTimings } from '../../src/modules/stage3d/estimated-timings';
 import { renderToMp4 } from './render';
 
 // La misma escena hecha con el motor de hoy (motion_scene), para comparar lado a lado con la 3D.

@@ -9,7 +9,7 @@ import { checkStage3dLayout, Stage3dIssue } from '../../src/modules/stage3d/layo
 import { resolveStage3dSpec, Stage3dSpec } from '../../src/modules/stage3d/spec';
 import { buildStage3dTemplate, resolveImages } from '../../src/modules/stage3d/template';
 import { buildTimeline, MIN_SHOT_GAP, Stage3dTimeline } from '../../src/modules/stage3d/timing';
-import { fakeWordTimings } from './fake-timings';
+import { fakeWordTimings } from '../../src/modules/stage3d/estimated-timings';
 import { renderToMp4 } from './render';
 
 // Banco de pruebas local del motor 3D (costo $0): guiones de ejemplo → MP4 con subtítulos + informe
