@@ -194,6 +194,7 @@
         }
       }
     });
+    ctx.actorsById = actors;
     var overlay = S3D.overlay ? S3D.overlay.create(ctx) : null;
     var acts = cfg.timeline.actions;
 
