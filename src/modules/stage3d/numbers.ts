@@ -5,8 +5,8 @@ import { Stage3dSpec, Stage3dSpecError } from './spec';
 // números (valor inicial, texto y `count`), sellos y lo que escribe el escenario (pizarra, pantalla,
 // fórmula y resultado de la hoja). Las celdas ("B6") no cuentan: son direcciones, no datos.
 // Excepción: las filas de la hoja (`fill`) son datos de práctica de un ejercicio (como en cualquier
-// tutorial de Excel), no afirmaciones; a cambio, el `result` debe decirlo la narración o ser la suma
-// exacta de esas filas, y un porcentaje solo vale si se dice o si es la parte redondeada de una fila
+// tutorial de Excel), no afirmaciones; a cambio, el `result` debe decirlo la narración o ser la suma,
+// el promedio, el máximo, el mínimo o la cantidad de esas filas, y un porcentaje solo vale si se dice o si es la parte redondeada de una fila
 // sobre el total (p. ej. vivienda 1.200.000 de 2.650.000 → 45 %). Así la IA no puede mostrar un total
 // o un porcentaje incoherente.
 
@@ -62,7 +62,11 @@ export function checkStage3dNumbers(spec: Stage3dSpec, narration: string): void 
   const shares = new Set(sum > 0 ? rows.map((v) => Math.round((v / sum) * 100)) : []);
   const wrong = unsaidNumbers(shownNumbers(spec), narration).filter(([n, where]) => {
     if (!rows.length) return true;
-    if (/result\.value$/.test(where)) return Math.abs(n - sum) > 1e-6;
+    // El resultado de una fórmula sobre las filas: suma, promedio, máximo, mínimo o cantidad
+    if (/result\.value$/.test(where)) {
+      const ok = [sum, sum / rows.length, Math.max(...rows), Math.min(...rows), rows.length];
+      return !ok.some((v) => Math.abs(n - v) < 0.01 || Math.abs(n - Math.round(v * 100) / 100) < 1e-9);
+    }
     return !shares.has(n);
   });
   if (wrong.length) {

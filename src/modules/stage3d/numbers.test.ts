@@ -42,6 +42,9 @@ test('un total incoherente o una cifra inventada en un texto se rechaza con un m
   assert.throws(() => checkStage3dNumbers(sheet([['Arriendo', 800000], ['Mercado', 450000]], 1300000), NARR),
     (e: Error) => e instanceof Stage3dSpecError && /1\.300\.000/.test(e.message) && /no aparece en la narración/.test(e.message));
   assert.throws(() => checkStage3dNumbers(sheet([['Arriendo', 800000]], 800000, 'Ahorra el 30 %'), NARR), /30/);
+  // Promedio (como =PROMEDIO), redondeado a 2 decimales
+  assert.doesNotThrow(() => checkStage3dNumbers(sheet([['Mat', 85], ['Esp', 90], ['Cie', 80.5], ['His', 85.5]], 85.25), NARR));
+  assert.doesNotThrow(() => checkStage3dNumbers(sheet([['A', 1], ['B', 1], ['C', 2]], 1.33), NARR));
   // Un porcentaje que sale de las filas sí vale: 600.000 de 1.000.000 = 60 %
   assert.doesNotThrow(() => checkStage3dNumbers(sheet([['Arriendo', 600000], ['Mercado', 400000]], 1000000, 'Arriendo: 60 %'), NARR));
   assert.throws(() => checkStage3dNumbers(sheet([['Arriendo', 600000], ['Mercado', 400000]], 1000000, 'Arriendo: 65 %'), NARR), /65/);

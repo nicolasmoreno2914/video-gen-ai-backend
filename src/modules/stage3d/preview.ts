@@ -40,6 +40,8 @@ export function mosaicTimes(tl: Stage3dTimeline): number[] {
 
 export class Stage3dPreview implements Stage3dChecker {
   private browser: Promise<Browser> | null = null;
+  /** Los cuadros del mosaico se dibujan de a uno (sin GPU, dibujar en paralelo solo se estorba). */
+  private drawing: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly brand: Stage3dBrand = DEFAULT_BRAND) {}
 
@@ -58,10 +60,15 @@ export class Stage3dPreview implements Stage3dChecker {
       const issues = await checkStage3dLayout(page, timeline, { draw: false });
       if (!opts.mosaic) return { issues, mosaic: null, timeline };
       const frames: string[] = [];
-      for (const t of mosaicTimes(timeline)) {
-        await page.evaluate((x: number) => (window as any).__anim.seek(x), t);
-        frames.push((await page.screenshot({ type: 'jpeg', quality: 70, encoding: 'base64' })) as string);
-      }
+      const turn = this.drawing.then(async () => {
+        await page.bringToFront();
+        for (const t of mosaicTimes(timeline)) {
+          await page.evaluate((x: number) => (window as any).__anim.seek(x), t);
+          frames.push((await page.screenshot({ type: 'jpeg', quality: 70, encoding: 'base64' })) as string);
+        }
+      });
+      this.drawing = turn.catch(() => undefined);
+      await turn;
       // Mosaico 2×2 a 1920×1080 (cada cuadro a la mitad): una sola imagen para el modelo de visión
       await page.setContent(`<html><body style="margin:0;display:grid;grid-template-columns:960px 960px;background:#000">${
         frames.map((f) => `<img src="data:image/jpeg;base64,${f}" style="width:960px;height:540px;display:block">`).join('')}</body></html>`,

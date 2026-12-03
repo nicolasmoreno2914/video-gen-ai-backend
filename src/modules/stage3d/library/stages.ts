@@ -16,6 +16,10 @@ export interface StageDef {
   /** Acción propia → argumentos obligatorios y su tipo. */
   actions: Readonly<Record<string, Readonly<Record<string, ArgKind>>>>;
   maxPieces: number;
+  /** Lugares que son superficies (tarjetas pegadas); el resto es piso u objetos. */
+  surfaces: readonly string[];
+  /** Nombres que la IA suele usar por error → lugar real (los corrige el acomodador). */
+  aliases: Readonly<Record<string, string>>;
   /** Para el prompt de la IA (en español): para qué temas sirve el escenario. */
   use: string;
   /** Para el prompt: qué es cada lugar. Toda entrada de `spots` debe tener nota (lo prueba library.test). */
@@ -33,6 +37,8 @@ export const STAGE_DEFS: Record<StageId, StageDef> = {
     props: ['book', 'globe', 'plant', 'laptop', 'clock', 'trophy'],
     actions: { write: { text: 'text40' }, erase: {} },
     maxPieces: 8,
+    surfaces: ['board_left', 'board', 'board_right'],
+    aliases: { whiteboard: 'board', whiteboard_left: 'board_left', whiteboard_right: 'board_right', screen: 'board', pizarra: 'board', chalkboard: 'board', table: 'desk', floor: 'center' },
     use: 'Aula con pizarra verde: el comodín para cualquier tema que se explica (conceptos, pasos, salud, normas, etc.).',
     spotNotes: {
       board_left: 'tercio izquierdo de la pizarra (superficie: una tarjeta queda pegada)',
@@ -55,6 +61,8 @@ export const STAGE_DEFS: Record<StageId, StageDef> = {
     props: ['laptop', 'phone', 'folder', 'coffee', 'plant', 'printer', 'helmet', 'vest', 'gloves'],
     actions: { screen: { text: 'text40' } },
     maxPieces: 8,
+    surfaces: ['screen', 'whiteboard_left', 'whiteboard_right'],
+    aliases: { board: 'whiteboard_left', board_left: 'whiteboard_left', board_right: 'whiteboard_right', whiteboard: 'whiteboard_left', tablero: 'whiteboard_left', table: 'side_table', floor: 'center' },
     use: 'Oficina: trabajo, atención al cliente, seguridad laboral (equipo de protección), reuniones, ventas.',
     spotNotes: {
       screen: 'pantalla grande en la pared (superficie)',
@@ -84,6 +92,8 @@ export const STAGE_DEFS: Record<StageId, StageDef> = {
       chart_bars: {},
     },
     maxPieces: 6,
+    surfaces: ['sheet'],
+    aliases: { board: 'sheet', title: 'sheet', board_left: 'left', board_right: 'right', screen: 'sheet', center: 'left' },
     use: 'Hoja de cálculo 3D con gráfico de barras: SOLO Excel, fórmulas o cifras en una tabla (presupuesto, ventas, gastos).',
     spotNotes: {
       sheet: 'franja del título sobre la hoja (una etiqueta o tarjeta corta con el nombre de la tabla)',

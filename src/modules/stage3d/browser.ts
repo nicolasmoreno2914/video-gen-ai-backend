@@ -31,7 +31,10 @@ export function stage3dChromeArgs(platform: NodeJS.Platform = process.platform, 
     egl: ['--use-gl=angle', '--use-angle=gl-egl', '--ignore-gpu-blocklist', '--enable-gpu'],
     swiftshader: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
   };
-  return ['--no-sandbox', '--disable-dev-shm-usage', '--hide-scrollbars', ...(flags[mode] ?? flags.swiftshader)];
+  // Varias pestañas revisan escenas a la vez: que Chrome no deje de dibujar las de segundo plano
+  // (sin esto, una captura en una pestaña oculta espera un cuadro que nunca llega).
+  const background = ['--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'];
+  return ['--no-sandbox', '--disable-dev-shm-usage', '--hide-scrollbars', ...background, ...(flags[mode] ?? flags.swiftshader)];
 }
 
 export async function launchStage3dBrowser(): Promise<puppeteer.Browser> {
@@ -44,6 +47,7 @@ export async function launchStage3dBrowser(): Promise<puppeteer.Browser> {
     executablePath: chromePath(),
     userDataDir,
     args: stage3dChromeArgs(),
+    protocolTimeout: 60_000,
   });
   browser.once('disconnected', () => {
     try { fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* Chrome aún escribía: se limpia después */ }

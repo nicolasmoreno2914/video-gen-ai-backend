@@ -4,6 +4,7 @@ import { findAsset, suggestAssets } from '../slides/motion/assets';
 import { PATTERN_DEFS, PatternId, PATTERNS } from './library/patterns';
 import { STAGES, StageId } from './library/stages';
 import { checkStage3dNumbers } from './numbers';
+import { repairStage3dRaw } from './repair';
 import { Stage3dChecker } from './preview';
 import { stage3dDirectorPrompt, stage3dSpecPrompt } from './prompt';
 import { buildSimpleStage3d } from './simple';
@@ -12,7 +13,8 @@ import { resolveStage3dSpec, Stage3dSpec, Stage3dSpecError } from './spec';
 // Director 3D (fase 3, docs/video3d/FASE3.md). Para un video stage3d:
 //  1. Elige (modelo barato, una llamada): escenario + patrón por escena, o classic.
 //  2. Escribe el guion 3D de cada escena y lo revisa: formato y cues, ilustraciones, cifras,
-//     distribución (sin dibujar) y revisión visual de un mosaico de 4 cuadros.
+//     distribución (sin dibujar) y revisión visual de un mosaico de 4 cuadros. Antes, el acomodador
+//     (repair.ts) corrige los errores mecánicos sin gastar un intento.
 //  3. Hasta 3 intentos: la IA ve su intento anterior y el problema.
 //  4. Si no lo logra: "3D simple" (sin IA) y, si ni eso pasa, classic.
 // Nunca lanza: cualquier error deja la escena en un nivel más bajo de la escalera.
@@ -172,6 +174,8 @@ export async function directStage3dScenes(scenes: Stage3dSceneInput[], opts: Sta
             `IMAGEN DE LA ESCENA: ${p.sceneImage ? 'disponible (usa "scene_image" en una tarjeta)' : 'no hay'}\n` +
             `TÍTULO: ${p.scene.title}\nNARRACIÓN:\n${narration}${feedback}` },
         ], 'stage3d_spec', opts.writerModel);
+        const fixes = repairStage3dRaw(raw);
+        if (fixes.length) logger.log(`[Stage3dDirector] [${jobId}] Escena ${p.scene.scene_order}: acomodado ${fixes.join('; ')}`);
         lastRaw = JSON.stringify(raw);
         fixImages(raw, p.sceneImage);
         const spec = resolveStage3dSpec(raw, narration);
