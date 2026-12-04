@@ -4,7 +4,9 @@ import { findAsset, suggestAssets } from '../slides/motion/assets';
 import { PATTERN_DEFS, PatternId, PATTERNS } from './library/patterns';
 import { STAGES, StageId } from './library/stages';
 import { checkStage3dNumbers } from './numbers';
-import { checkLiteralProps, cleanEntities, entityQuestions, narrationFitsWorld } from './literal';
+import { checkLiteralProps, cleanEntities3d, entityQuestions, narrationFitsWorld } from './literal';
+import type { Entity3d, ResolvedConcept } from './asset-library';
+import { MODEL_PREFIX } from './spec';
 import { repairStage3dRaw } from './repair';
 import { autoFixLayout } from './layout-fix';
 import { Stage3dChecker } from './preview';
@@ -58,6 +60,8 @@ export interface Stage3dDirectorOptions {
   logger: Logger;
   maxAttempts?: number;
   concurrency?: number;
+  /** Biblioteca de conceptos 3D (fase 1): convierte las entidades de cada escena en modelos 3D. */
+  library?: { resolveAll(entities: Entity3d[]): Promise<ResolvedConcept[]> };
 }
 
 /** Diseños que siempre quedan classic (tienen su propio motor o son portada/práctica). */
@@ -81,8 +85,8 @@ interface Pick {
   pattern: PatternId;
   idea: string;
   sceneImage: boolean;
-  /** Lo que la narración nombra y se puede mostrar (literal, en español). */
-  entities: string[];
+  /** Lo que la narración nombra y se puede mostrar (literal, en español, con su búsqueda en inglés). */
+  entities: Entity3d[];
 }
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -159,7 +163,7 @@ export async function directStage3dScenes(scenes: Stage3dSceneInput[], opts: Sta
         stage = 'classroom';
       }
       const pattern = (PATTERNS as readonly string[]).includes(String(c?.pattern)) ? (c!.pattern as PatternId) : 'steps';
-      picks.push({ scene: s, stage, pattern, idea: String(c?.idea ?? ''), sceneImage: c?.scene_image === true, entities: cleanEntities(c?.entities) });
+      picks.push({ scene: s, stage, pattern, idea: String(c?.idea ?? ''), sceneImage: c?.scene_image === true, entities: cleanEntities3d(c?.entities) });
     }
   } catch (err) {
     logger.warn(`[Stage3dDirector] [${jobId}] Elección omitida (${msg(err)}); se usa aula + pasos`);
@@ -172,6 +176,23 @@ export async function directStage3dScenes(scenes: Stage3dSceneInput[], opts: Sta
     const out = outcomes.get(p.scene.scene_order)!;
     Object.assign(out, { stage: p.stage, pattern: p.pattern, sceneImage: p.sceneImage });
     const narration = p.scene.narration;
+    // Objetos de la biblioteca para lo que la narración nombra (si no hay, la escena usa tarjetas)
+    const concepts = opts.library && p.entities.length && p.stage !== 'spreadsheet'
+      ? await opts.library.resolveAll(p.entities).catch((err: unknown) => {
+        logger.warn(`[Stage3dDirector] [${jobId}] Escena ${p.scene.scene_order}: biblioteca omitida (${msg(err)})`);
+        return [] as ResolvedConcept[];
+      })
+      : [];
+    if (concepts.length) {
+      opts.checker.addModels?.(Object.fromEntries(concepts.map((c) => [c.key, c.mesh])));
+      logger.log(`[Stage3dDirector] [${jobId}] Escena ${p.scene.scene_order}: biblioteca ${concepts.map((c) => `${c.label}=${c.key}`).join(', ')}`);
+    }
+    const models = new Set(concepts.map((c) => c.key));
+    const library = concepts.length
+      ? `OBJETOS DE BIBLIOTECA (modelos 3D reales de lo que se nombra; úsalos como protagonistas con kind "prop" y prop ` +
+        `"${MODEL_PREFIX}<clave>", en un lugar de piso como center, left o right; size opcional small|medium|large|huge): ` +
+        `${concepts.map((c) => `${MODEL_PREFIX}${c.key} = ${c.label}`).join('; ')}\n`
+      : '';
     let feedback = '';
     let lastRaw = '';
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
@@ -180,7 +201,7 @@ export async function directStage3dScenes(scenes: Stage3dSceneInput[], opts: Sta
         const raw = await opts.call([
           { role: 'system', content: stage3dSpecPrompt() },
           { role: 'user', content: `ESCENARIO: ${p.stage}\nPATRÓN: ${p.pattern} (${PATTERN_DEFS[p.pattern].use})\nIDEA: ${p.idea}\n` +
-            (p.entities.length ? `MUESTRA (lo que la narración nombra): ${p.entities.join('; ')}\n` : '') +
+            (p.entities.length ? `MUESTRA (lo que la narración nombra): ${p.entities.map((e) => e.es).join('; ')}\n` : '') + library +
             `IMAGEN DE LA ESCENA: ${p.sceneImage ? 'disponible (usa "scene_image" en una tarjeta)' : 'no hay'}\n` +
             `TÍTULO: ${p.scene.title}\nNARRACIÓN:\n${narration}${feedback}` },
         ], 'stage3d_spec', opts.writerModel);
@@ -188,7 +209,7 @@ export async function directStage3dScenes(scenes: Stage3dSceneInput[], opts: Sta
         if (fixes.length) logger.log(`[Stage3dDirector] [${jobId}] Escena ${p.scene.scene_order}: acomodado ${fixes.join('; ')}`);
         lastRaw = JSON.stringify(raw);
         fixImages(raw, p.sceneImage);
-        const parsed = resolveStage3dSpec(raw, narration);
+        const parsed = resolveStage3dSpec(raw, narration, { models });
         checkStage3dNumbers(parsed, narration);
         checkLiteralProps(parsed, narration);
         // Distribución: lo que se pueda acomodar en código (piezas flotantes encimadas o fuera de
@@ -203,7 +224,7 @@ export async function directStage3dScenes(scenes: Stage3dSceneInput[], opts: Sta
         const mosaic = opts.vision ? (await opts.checker.check(spec, narration, { mosaic: true })).mosaic : null;
         // (Sin mosaico —falló la captura— se acepta sin revisión visual: ya pasó la distribución)
         if (opts.vision && mosaic) {
-          const verdict = await opts.vision(mosaic, `${VISION_PROMPT}\n\nTÍTULO: ${p.scene.title}\nNARRACIÓN: ${narration}${entityQuestions(p.entities)}`)
+          const verdict = await opts.vision(mosaic, `${VISION_PROMPT}\n\nTÍTULO: ${p.scene.title}\nNARRACIÓN: ${narration}${entityQuestions(p.entities.map((e) => e.es))}`)
             .catch((err: unknown) => {
               // Si la API de visión falla, se acepta: ya pasó las demás revisiones
               logger.warn(`[Stage3dDirector] [${jobId}] Revisión visual omitida: ${msg(err)}`);

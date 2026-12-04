@@ -1,4 +1,10 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+import { AssetConcept } from '../database/entities/asset-concept.entity';
+import type { VisionCall } from '../ai/motion-director';
+import { AssetLibrary, ConceptRow, ConceptStore, puppeteerShot, ResolvedConcept } from './asset-library';
+import { assetClientConfigFromEnv, modalAssetSearch } from './asset-client';
 import * as fs from 'fs';
 import * as path from 'path';
 import pLimit from 'p-limit';
@@ -9,9 +15,9 @@ import { STAGE3D_RENDER_RESOURCES } from '../costs/cost-config';
 import { AnthropicLike, claudeCalls, DEFAULT_STAGE3D_MODEL } from './claude';
 import { directStage3dScenes, Stage3dOutcome } from './director';
 import { Stage3dChecker, Stage3dPreview } from './preview';
-import { Stage3dSpec } from './spec';
+import { isModelProp, MODEL_PREFIX, Stage3dSpec } from './spec';
 import { buildTimeline, Stage3dTimeline } from './timing';
-import { buildStage3dTemplate, resolveImages, Stage3dBrand } from './template';
+import { buildStage3dTemplate, resolveImages, runtimeSource, Stage3dBrand, threeSource } from './template';
 import { launchStage3dBrowser, openStage3dPage } from './browser';
 import { checkStage3dLayout } from './layout-check';
 import { dropEmptyShot } from './layout-fix';
@@ -37,6 +43,18 @@ export function dropBlankCards(spec: Stage3dSpec, images: Record<string, string>
   };
 }
 
+/** Quita los objetos de biblioteca cuya malla no está, con las acciones que los nombran. */
+export function dropMissingModels(spec: Stage3dSpec, models: ReadonlyMap<string, unknown>): Stage3dSpec {
+  const gone = new Set(spec.pieces.filter((p) => isModelProp(p.prop) && !models.has(p.prop!.slice(MODEL_PREFIX.length))).map((p) => p.id));
+  if (!gone.size) return spec;
+  const names = (a: Record<string, unknown>) => ['target', 'to', 'from'].some((k) => typeof a[k] === 'string' && gone.has(a[k] as string));
+  return {
+    ...spec,
+    pieces: spec.pieces.filter((p) => !gone.has(p.id)),
+    beats: spec.beats.map((b) => ({ ...b, actions: b.actions.filter((a) => !names(a as unknown as Record<string, unknown>)) })),
+  };
+}
+
 /** Lo que se guarda en video_scenes.stage3d. */
 export type SavedStage3d = Omit<Stage3dOutcome, 'scene_order'>;
 
@@ -55,6 +73,10 @@ export interface Stage3dDeps {
   renderClip: (cfg: Stage3dModalConfig | null, req: Stage3dRenderRequest, outFile: string) => Promise<Stage3dRenderOutcome>;
   /** Revisión de distribución con los tiempos reales (un navegador por video). */
   layoutChecker: () => LayoutChecker;
+  /** Biblioteca de conceptos 3D para un video (null = sin biblioteca). */
+  library: (jobId: string, vision: VisionCall) => (AssetLibrary & { close(): Promise<void> }) | null;
+  /** Conceptos ya aprobados (para dibujar y para los créditos). */
+  concepts: () => ConceptStore | null;
 }
 
 export interface LayoutChecker {
@@ -101,9 +123,52 @@ export class Stage3dService {
     checker: (brand) => new Stage3dPreview(brand),
     renderClip: renderStage3dScene,
     layoutChecker: browserLayoutChecker,
+    library: (jobId, vision) => this.makeLibrary(jobId, vision),
+    concepts: () => this.store(),
   };
 
-  constructor(private readonly videosService: VideosService) {}
+  constructor(
+    private readonly videosService: VideosService,
+    @Optional() @InjectRepository(AssetConcept) private readonly conceptRepo?: Repository<AssetConcept>,
+    @Optional() @InjectRepository(VideoJob) private readonly jobRepo?: Repository<VideoJob>,
+  ) {}
+
+  private store(): ConceptStore | null {
+    const repo = this.conceptRepo;
+    if (!repo) return null;
+    return {
+      get: async (key) => (await repo.findOne({ where: { key } })) as ConceptRow | null,
+      save: async (row) => { await repo.save(repo.create(row)); },
+    };
+  }
+
+  /** Biblioteca con búsqueda en Objaverse (si está configurada) y miniaturas en un navegador propio. */
+  private makeLibrary(jobId: string, vision: VisionCall): (AssetLibrary & { close(): Promise<void> }) | null {
+    const store = this.store();
+    if (!store) return null;
+    const cfg = assetClientConfigFromEnv();
+    let browser: ReturnType<typeof launchStage3dBrowser> | null = null;
+    const lib = new AssetLibrary({
+      store,
+      search: cfg ? modalAssetSearch(cfg) : null,
+      vision,
+      shot: async (html, size) => {
+        browser ??= launchStage3dBrowser();
+        return puppeteerShot(await browser, html, size);
+      },
+      dir: path.join(this.basePath, 'assets3d'),
+      threeJs: threeSource(),
+      modelsJs: runtimeSource('models.js'),
+      logger: this.logger,
+      jobId,
+    });
+    return Object.assign(lib, {
+      close: async () => {
+        if (browser) await (await browser).close().catch(() => undefined);
+        browser = null;
+      },
+    });
+  }
 
   /** ¿Este video lleva escenas 3D? (dry_run no: no hay voz). */
   wants(job: VideoJob): boolean {
@@ -148,6 +213,7 @@ export class Stage3dService {
       }).catch((e: unknown) => this.logger.warn(`[Stage3d] [${job.id}] Costo no registrado: ${msg(e)}`)),
     );
     const checker = this.deps.checker(this.brand(job));
+    const library = this.deps.library(job.id, vision);
     const t0 = Date.now();
     let outcomes: Stage3dOutcome[];
     try {
@@ -162,10 +228,12 @@ export class Stage3dService {
         {
           jobId: job.id, call, vision, checker, logger: this.logger,
           classifierModel: this.model, writerModel: this.model, concurrency: DIRECT_CONCURRENCY,
+          library: library ?? undefined,
         },
       );
     } finally {
       await checker.close();
+      await library?.close();
     }
     const byOrder = new Map(outcomes.map((o) => [o.scene_order, o]));
     for (const scene of scenes) {
@@ -200,14 +268,20 @@ export class Stage3dService {
     const limit = pLimit(RENDER_CONCURRENCY);
     const t0 = Date.now();
     const checker = this.deps.layoutChecker();
+    const credits = new Map<string, NonNullable<ResolvedConcept['credit']>>();
     let results: boolean[];
     try {
-      results = await Promise.all(todo.map((scene) => limit(() => this.renderOne(job, scene, cfg, dir, checker).catch((e: unknown) => {
+      results = await Promise.all(todo.map((scene) => limit(() => this.renderOne(job, scene, cfg, dir, checker, credits).catch((e: unknown) => {
         this.logger.warn(`[Stage3d] [${job.id}] Escena ${scene.scene_order}: ${msg(e)} → classic`);
         return false;
       }))));
     } finally {
       await checker.close();
+    }
+    // Créditos de los modelos con licencia CC-BY que quedaron en el video (descripción y cierre)
+    if (this.jobRepo) {
+      await this.jobRepo.update(job.id, { stage3d_credits: credits.size ? [...credits.values()] : null })
+        .catch((e: unknown) => this.logger.warn(`[Stage3d] [${job.id}] Créditos no guardados: ${msg(e)}`));
     }
     this.logger.log(
       `[Stage3d] [${job.id}] ${results.filter(Boolean).length}/${todo.length} escenas 3D dibujadas en Modal ` +
@@ -215,7 +289,10 @@ export class Stage3dService {
     );
   }
 
-  private async renderOne(job: VideoJob, scene: VideoScene, cfg: Stage3dModalConfig | null, dir: string, checker: LayoutChecker): Promise<boolean> {
+  private async renderOne(
+    job: VideoJob, scene: VideoScene, cfg: Stage3dModalConfig | null, dir: string, checker: LayoutChecker,
+    credits: Map<string, NonNullable<ResolvedConcept['credit']>>,
+  ): Promise<boolean> {
     const outFile = path.join(dir, `scene_${scene.scene_order}.mp4`);
     // Reanudación: el clip ya dibujado se reutiliza
     if (scene.stage3d_clip_url === outFile && fs.existsSync(outFile)) return true;
@@ -226,17 +303,20 @@ export class Stage3dService {
     // Una tarjeta que solo mostraba una imagen que no existe (p. ej. la imagen de la escena no se
     // generó) se quita: si no, queda una tarjeta en blanco
     let spec = dropBlankCards(saved.spec as Stage3dSpec, images);
+    // Objetos de la biblioteca: sus mallas (si una ya no está, se quita la pieza)
+    const models = await this.loadModels(spec);
+    spec = dropMissingModels(spec, models);
     // Tiempos reales de la voz: los beats caen cuando se dicen sus frases. Si una toma no muestra
     // ninguna pieza con esos tiempos, se quita y se revisa de nuevo
     let timeline = buildTimeline(spec, scene.word_timings ?? null, speech);
-    let html = buildStage3dTemplate(spec, timeline, { brand: this.brand(job), images });
+    let html = buildStage3dTemplate(spec, timeline, { brand: this.brand(job), images, models: Object.fromEntries([...models].map(([k, v]) => [k, v.mesh])) });
     let issues = await checker.issues(html, timeline);
     for (let n = 0; n < 3 && issues.length; n++) {
       const fix = issues.map((i) => dropEmptyShot(spec, { t: 0, kind: 'offscreen', detail: i })).find((x) => x);
       if (!fix) break;
       spec = fix.raw;
       timeline = buildTimeline(spec, scene.word_timings ?? null, speech);
-      html = buildStage3dTemplate(spec, timeline, { brand: this.brand(job), images });
+      html = buildStage3dTemplate(spec, timeline, { brand: this.brand(job), images, models: Object.fromEntries([...models].map(([k, v]) => [k, v.mesh])) });
       issues = await checker.issues(html, timeline);
     }
     if (issues.length) throw new Error(`con los tiempos reales de la voz: ${issues.slice(0, 2).join('; ')}`);
@@ -244,6 +324,7 @@ export class Stage3dService {
     const r = await this.deps.renderClip(cfg, { html, duration: speech + CLIP_TAIL_SECONDS }, outFile);
     if (!r.ok) throw new Error(`Modal: ${r.reason}`);
     await this.videosService.updateScene(scene.id, { stage3d_clip_url: outFile });
+    for (const c of models.values()) if (c.credit) credits.set(c.key, c.credit);
     await this.videosService.logApiUsage({
       videoJobId: job.id,
       institutionId: job.institution_id ?? null,
@@ -266,6 +347,26 @@ export class Stage3dService {
       },
     }).catch((e: unknown) => this.logger.warn(`[Stage3d] [${job.id}] Costo no registrado: ${msg(e)}`));
     return true;
+  }
+
+  /** Mallas de los objetos de biblioteca del guion (prop "m:<clave>") ya aprobados. */
+  private async loadModels(spec: Stage3dSpec): Promise<Map<string, ResolvedConcept>> {
+    const out = new Map<string, ResolvedConcept>();
+    const store = this.deps.concepts();
+    if (!store) return out;
+    for (const p of spec.pieces) {
+      if (!isModelProp(p.prop)) continue;
+      const key = p.prop!.slice(MODEL_PREFIX.length);
+      if (out.has(key)) continue;
+      const row = await store.get(key);
+      if (row?.status !== 'approved' || !row.mesh_path || !fs.existsSync(row.mesh_path)) continue;
+      out.set(key, {
+        key, label: row.label_es, mesh: JSON.parse(fs.readFileSync(row.mesh_path, 'utf8')),
+        credit: row.license && row.license !== 'CC0 1.0'
+          ? { title: row.title ?? key, author: row.author ?? '', url: row.url ?? '', license: row.license } : null,
+      });
+    }
+    return out;
   }
 
   private sceneImage(imagePath: string | null): string | null {

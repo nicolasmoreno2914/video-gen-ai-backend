@@ -183,8 +183,12 @@
         a.home = spot;
         scene.add(a.root);
         actors[p.id] = a;
-      } else if (p.kind === 'prop' && stage.makeProp) {
-        var obj = stage.makeProp(p.prop, spot);
+      } else if (p.kind === 'prop' && (stage.makeProp || String(p.prop).indexOf('m:') === 0)) {
+        var key = String(p.prop).indexOf('m:') === 0 ? p.prop.slice(2) : null;
+        var obj = key
+          ? ((cfg.models && cfg.models[key] && S3D.models) ? S3D.models.build(ctx, cfg.models[key], { world: cfg.spec.stage === 'world', size: p.size, accent: cfg.brand && cfg.brand.secondaryColor }) : null)
+          : stage.makeProp(p.prop, spot);
+        if (obj && key) obj.userData.model = true;
         if (obj) {
           obj.position.set(spot.pos[0], spot.pos[1], spot.pos[2]);
           if (spot.yaw) obj.rotation.y = spot.yaw;
@@ -231,6 +235,8 @@
         }
         obj.position.set(stage.spots[p.spot].pos[0], stage.spots[p.spot].pos[1], stage.spots[p.spot].pos[2]);
         obj.rotation.y = stage.spots[p.spot].yaw || 0;
+        // Objeto de la biblioteca: gira despacio para mostrarse en 3D (función pura de t)
+        if (obj.userData.model && obj.userData.modelBody) obj.userData.modelBody.rotation.y = 0.55 * Math.sin(t * 0.45);
         var v = visibilityAt(t, p, acts);
         var pulse = 0;
         acts.forEach(function (a) {

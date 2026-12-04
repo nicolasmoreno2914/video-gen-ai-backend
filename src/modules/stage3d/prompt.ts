@@ -61,12 +61,13 @@ REGLAS:
    laboral. "classroom" para explicaciones abstractas (conceptos, normas, pasos de algo que no es un lugar).
 3. Varía: no uses el mismo escenario con el mismo patrón en tres escenas seguidas.
 4. "scene_image": true si una imagen ilustrativa de la escena ayudaría (va en una tarjeta grande); false si no.
-5. "entities": de 1 a 4 cosas CONCRETAS que la narración nombra y que se pueden mostrar, con las palabras de la
-   narración (p. ej. "corazón", "arterias", "tensiómetro"). Nada que la narración no nombre.
+5. "entities": de 1 a 4 cosas CONCRETAS que la narración nombra y que se pueden mostrar como objeto 3D: {"es": como lo dice
+   la narración, "en": búsqueda en inglés de ese objeto (2 a 6 palabras, concreta: "blood pressure monitor with arm cuff"),
+   "anatomy": true si es una parte del cuerpo humano}. Nada que la narración no nombre; no conceptos abstractos.
 6. NUNCA elijas un escenario por metáfora: el corazón no es un pozo, la sangre no es petróleo. El cuerpo humano, la salud
    y los conceptos van en "classroom" (o "office" si es una situación de trabajo).
 Responde SOLO JSON: {"scenes": [{"scene_order": 2, "stage": "classroom", "pattern": "steps", "idea": "qué se ve, en una frase",
-"scene_image": true, "entities": ["tensiómetro", "brazo"]}, {"scene_order": 3, "classic": true, "reason": "..."}]}`;
+"scene_image": true, "entities": [{"es": "tensiómetro", "en": "blood pressure monitor with arm cuff", "anatomy": false}]}, {"scene_order": 3, "classic": true, "reason": "..."}]}`;
 }
 
 let examples = '';

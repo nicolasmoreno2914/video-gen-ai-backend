@@ -40,7 +40,12 @@ export interface Stage3dPiece {
   /** Actores y objetos empiezan visibles (un objeto cuya primera acción es `show`, no); tarjetas, etiquetas y
    *  números aparecen con `show`. */
   visible: boolean;
+  /** Objeto de biblioteca: tamaño de exhibición (small, medium, large, huge). */
+  size?: ModelSize;
 }
+
+export const MODEL_SIZES = ['small', 'medium', 'large', 'huge'] as const;
+export type ModelSize = typeof MODEL_SIZES[number];
 
 export type StageArgValue = string | number | Array<[string, number]>;
 
@@ -109,7 +114,12 @@ function text(v: unknown, max: number, what: string, opts: { required: boolean; 
 const isLeft = (spot: string) => spot === 'left' || spot.endsWith('_left');
 const isRight = (spot: string) => spot === 'right' || spot.endsWith('_right');
 
-function parsePiece(raw: Record<string, unknown>, i: number, stage: StageDef): Stage3dPiece {
+/** Objetos de la biblioteca (fase 1): `prop: "m:<concepto>"`. Sin lista, se acepta cualquier clave bien formada. */
+export const MODEL_PREFIX = 'm:';
+export interface ResolveContext { models?: ReadonlySet<string> }
+export const isModelProp = (prop: string | null | undefined): boolean => !!prop && prop.startsWith(MODEL_PREFIX);
+
+function parsePiece(raw: Record<string, unknown>, i: number, stage: StageDef, ctx: ResolveContext = {}): Stage3dPiece {
   const id = str(raw.id, 30);
   if (!/^[a-zA-Z][\w-]*$/.test(id)) throw new Stage3dSpecError(`pieza ${i + 1}: id inválido "${String(raw.id)}" (letras, números, guion)`);
   const where = `pieza "${id}"`;
@@ -125,7 +135,17 @@ function parsePiece(raw: Record<string, unknown>, i: number, stage: StageDef): S
     case 'actor':
       return base;
     case 'prop': {
-      const prop = str(raw.prop, 30);
+      const prop = str(raw.prop, 60);
+      if (isModelProp(prop)) {
+        const key = prop.slice(MODEL_PREFIX.length);
+        if (!/^[a-z0-9][a-z0-9_-]{0,50}$/.test(key)) throw new Stage3dSpecError(`${where}: objeto de biblioteca inválido "${prop}"`);
+        if (ctx.models && !ctx.models.has(key)) {
+          throw new Stage3dSpecError(`${where}: el objeto "${prop}" no está disponible` +
+            (ctx.models.size ? ` (objetos de biblioteca: ${[...ctx.models].map((m) => MODEL_PREFIX + m).join(', ')})` : ''));
+        }
+        const size = raw.size == null ? undefined : pick(raw.size, MODEL_SIZES, `${where}: size`);
+        return { ...base, prop, ...(size ? { size } : {}) };
+      }
       if (!stage.props.includes(prop)) {
         throw new Stage3dSpecError(`${where}: el objeto "${prop}" no existe en el escenario ${stage.id}` +
           (stage.props.length ? ` (objetos: ${stage.props.join(', ')})` : ' (este escenario no tiene objetos)'));
@@ -417,7 +437,7 @@ function checkWorld(beats: Stage3dBeat[], pieces: Stage3dPiece[], world: Stage3d
   }));
 }
 
-export function resolveStage3dSpec(raw: unknown, narration: string): Stage3dSpec {
+export function resolveStage3dSpec(raw: unknown, narration: string, ctx: ResolveContext = {}): Stage3dSpec {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Stage3dSpecError('el guion 3D debe ser un objeto JSON');
   const r = raw as Record<string, unknown>;
   const stageId = pick(r.stage, STAGES, 'escenario (stage)');
@@ -428,7 +448,7 @@ export function resolveStage3dSpec(raw: unknown, narration: string): Stage3dSpec
   if (!Array.isArray(r.pieces)) throw new Stage3dSpecError('pieces debe ser una lista');
   if (!Array.isArray(r.beats)) throw new Stage3dSpecError('beats debe ser una lista');
 
-  const pieces = r.pieces.map((p, i) => parsePiece((p ?? {}) as Record<string, unknown>, i, stage));
+  const pieces = r.pieces.map((p, i) => parsePiece((p ?? {}) as Record<string, unknown>, i, stage, ctx));
   if (pieces.length > stage.maxPieces) throw new Stage3dSpecError(`demasiadas piezas (${pieces.length}, máx. ${stage.maxPieces} en ${stage.id})`);
   const seenId = new Set<string>();
   const seenSpot = new Map<string, string>();

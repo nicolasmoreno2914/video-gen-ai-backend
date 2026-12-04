@@ -92,6 +92,19 @@ export function cleanEntities(raw: unknown): string[] {
   return out.slice(0, 5);
 }
 
+/** Entidades con su búsqueda en inglés: {es, en, anatomy} (o solo un texto, que vale para los dos). */
+export function cleanEntities3d(raw: unknown): Array<{ es: string; en: string; anatomy: boolean }> {
+  if (!Array.isArray(raw)) return [];
+  const out: Array<{ es: string; en: string; anatomy: boolean }> = [];
+  for (const e of raw) {
+    const o = (e && typeof e === 'object' ? e : { es: e, en: e }) as Record<string, unknown>;
+    const es = typeof o.es === 'string' ? o.es.trim().slice(0, 60) : '';
+    const en = typeof o.en === 'string' ? o.en.trim().slice(0, 100) : es;
+    if (es && en && !out.some((x) => norm(x.es) === norm(es))) out.push({ es, en, anatomy: o.anatomy === true });
+  }
+  return out.slice(0, 4);
+}
+
 /** Preguntas de sí/no para la revisión visual (una por entidad), al estilo DSG. */
 export function entityQuestions(entities: string[]): string {
   if (!entities.length) return '';

@@ -25,6 +25,10 @@ function read(file: string): string {
   return s;
 }
 
+/** Código de three.js y de un archivo del runtime (para páginas auxiliares, p. ej. miniaturas de la biblioteca). */
+export const threeSource = (): string => read(THREE_PATH);
+export const runtimeSource = (file: string): string => read(path.join(RUNTIME_DIR, file));
+
 /** Imágenes de las tarjetas como data URL: 'scene_image' es la imagen de la escena; lo demás, ilustraciones 3D. */
 export function resolveImages(spec: Stage3dSpec, sceneImage: string | null): Record<string, string> {
   const out: Record<string, string> = {};
@@ -99,12 +103,12 @@ html,body{width:1920px;height:1080px;overflow:hidden;background:#000}
 
 const CHALK_FONT = 'https://fonts.googleapis.com/css2?family=Caveat:wght@700&display=swap';
 
-const RUNTIME_FILES = ['core.js', 'props.js', 'props-world.js', 'actors.js', 'overlay.js'];
+const RUNTIME_FILES = ['core.js', 'props.js', 'props-world.js', 'models.js', 'actors.js', 'overlay.js'];
 
 export function buildStage3dTemplate(
   spec: Stage3dSpec,
   timeline: Stage3dTimeline,
-  opts: { brand: Stage3dBrand; images: Record<string, string> },
+  opts: { brand: Stage3dBrand; images: Record<string, string>; models?: Record<string, unknown> },
 ): string {
   const scripts = [read(THREE_PATH)];
   for (const f of RUNTIME_FILES) {
@@ -112,7 +116,7 @@ export function buildStage3dTemplate(
     if (fs.existsSync(file)) scripts.push(read(file));
   }
   scripts.push(read(path.join(RUNTIME_DIR, `stage-${spec.stage}.js`)));
-  const cfg = { spec, timeline, brand: opts.brand, images: opts.images };
+  const cfg = { spec, timeline, brand: opts.brand, images: opts.images, models: opts.models ?? {} };
   return `<!doctype html><html><head><meta charset="utf-8">
 <link rel="stylesheet" href="${GOOGLE_FONTS}">
 <link rel="stylesheet" href="${CHALK_FONT}">

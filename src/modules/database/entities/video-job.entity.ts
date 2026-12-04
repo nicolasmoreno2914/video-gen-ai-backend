@@ -56,6 +56,10 @@ export class VideoJob {
   @Column({ type: 'varchar', length: 20, default: 'classic' })
   video_format!: string;
 
+  /** Créditos de los modelos 3D con licencia CC-BY usados en el video (autor, título, enlace, licencia). */
+  @Column({ type: 'jsonb', nullable: true })
+  stage3d_credits!: object | null;
+
   @Column({ type: 'varchar', length: 500, nullable: true })
   brand_logo_url!: string | null;
 

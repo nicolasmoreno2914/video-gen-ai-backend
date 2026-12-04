@@ -8,6 +8,7 @@ import { InstitutionUser } from '../modules/database/entities/institution-user.e
 import { ApiKey } from '../modules/database/entities/api-key.entity';
 import { WebhookEndpoint } from '../modules/database/entities/webhook-endpoint.entity';
 import { OAuthConnection } from '../modules/database/entities/oauth-connection.entity';
+import { AssetConcept } from '../modules/database/entities/asset-concept.entity';
 
 dotenv.config();
 
@@ -20,6 +21,7 @@ const entities = [
   ApiKey,
   WebhookEndpoint,
   OAuthConnection,
+  AssetConcept,
 ];
 
 const isProduction = process.env.NODE_ENV !== 'development';

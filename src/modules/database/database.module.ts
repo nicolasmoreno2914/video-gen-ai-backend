@@ -13,11 +13,12 @@ import { OAuthConnection } from './entities/oauth-connection.entity';
 import { CursiaBatch } from '../cursia/entities/cursia-batch.entity';
 import { CursiaItem } from '../cursia/entities/cursia-item.entity';
 import { TempFile } from '../temp-storage/entities/temp-file.entity';
+import { AssetConcept } from './entities/asset-concept.entity';
 
 const entities = [
   Institution, VideoJob, VideoScene, ApiUsageLog,
   InstitutionUser, ApiKey, WebhookEndpoint, OAuthConnection,
-  CursiaBatch, CursiaItem, TempFile,
+  CursiaBatch, CursiaItem, TempFile, AssetConcept,
 ];
 
 @Module({

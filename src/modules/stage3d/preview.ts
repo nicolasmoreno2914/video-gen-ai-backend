@@ -26,6 +26,8 @@ export interface Stage3dPreviewResult {
 
 export interface Stage3dChecker {
   check(spec: Stage3dSpec, narration: string, opts?: { mosaic?: boolean }): Promise<Stage3dPreviewResult>;
+  /** Modelos de la biblioteca que pueden aparecer en los guiones (clave → malla S3D). */
+  addModels?(models: Record<string, unknown>): void;
   close(): Promise<void>;
 }
 
@@ -43,7 +45,13 @@ export class Stage3dPreview implements Stage3dChecker {
   /** Los cuadros del mosaico se dibujan de a uno (sin GPU, dibujar en paralelo solo se estorba). */
   private drawing: Promise<unknown> = Promise.resolve();
 
+  private readonly models: Record<string, unknown> = {};
+
   constructor(private readonly brand: Stage3dBrand = DEFAULT_BRAND) {}
+
+  addModels(models: Record<string, unknown>): void {
+    Object.assign(this.models, models);
+  }
 
   private getBrowser(): Promise<Browser> {
     this.browser ??= launchStage3dBrowser();
@@ -54,7 +62,7 @@ export class Stage3dPreview implements Stage3dChecker {
     const { words, duration } = fakeWordTimings(narration);
     const timeline = buildTimeline(spec, words, duration);
     const browser = await this.getBrowser();
-    const html = buildStage3dTemplate(spec, timeline, { brand: this.brand, images: resolveImages(spec, PLACEHOLDER_IMAGE) });
+    const html = buildStage3dTemplate(spec, timeline, { brand: this.brand, images: resolveImages(spec, PLACEHOLDER_IMAGE), models: this.models });
     const page = await openStage3dPage(browser, html);
     try {
       const issues = await checkStage3dLayout(page, timeline, { draw: false });
