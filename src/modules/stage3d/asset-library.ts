@@ -97,6 +97,15 @@ const MIN_SCORE = 0.55;
 /** La anatomía exige un nombre casi igual ("human heart" → "heart"): mejor una tarjeta que el órgano equivocado. */
 const ANATOMY_MIN_SCORE = 0.76;
 
+/** "human lungs anatomy model" puntúa bajo contra los nombres de BodyParts3D ("left lung"): se busca también
+ *  sin las palabras de relleno, sin lo que va después de "with" y en singular. */
+export function anatomyQueries(en: string): string[] {
+  const base = en.toLowerCase().split(/\b(?:with|showing|and its)\b/)[0]
+    .replace(/\b(?:human|anatomy|anatomical|model|3d|organ|realistic|of the body)\b/g, ' ').replace(/\s+/g, ' ').trim();
+  const single = base.replace(/\b(\w{3,}?)s\b/g, (w, stem: string) => (/(ss|us|is)$/.test(w) ? w : stem));
+  return [...new Set([en, base, single].filter(Boolean))];
+}
+
 /** Clave estable de un concepto: la búsqueda en inglés en minúsculas, sin tildes ni signos. */
 export function conceptKey(en: string): string {
   return en.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '_')
@@ -214,8 +223,13 @@ export class AssetLibrary {
   private async resolveAnatomy(key: string, e: Entity3d): Promise<ResolvedConcept | null> {
     const s = this.deps.search;
     if (!s?.anatomySearch || !s.anatomyMesh) return null;
-    const [cands] = await s.anatomySearch([e.en], 5);
-    const good = (cands ?? []).filter((c) => c.score >= ANATOMY_MIN_SCORE).slice(0, CANDIDATES);
+    const queries = anatomyQueries(e.en);
+    const best = new Map<string, AnatomyCandidate>();
+    for (const list of await s.anatomySearch(queries, 5)) {
+      for (const c of list ?? []) if ((best.get(c.id)?.score ?? -1) < c.score) best.set(c.id, c);
+    }
+    const cands = [...best.values()].sort((a, b) => b.score - a.score);
+    const good = cands.filter((c) => c.score >= ANATOMY_MIN_SCORE).slice(0, CANDIDATES);
     if (!good.length) {
       this.deps.logger.log(`[AssetLibrary] [${this.deps.jobId}] "${e.es}" (${e.en}): sin modelo anatómico (${cands?.[0] ? cands[0].name + ' ' + cands[0].score : 'sin candidatos'})`);
       return null;

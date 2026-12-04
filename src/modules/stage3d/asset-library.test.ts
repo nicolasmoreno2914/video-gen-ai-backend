@@ -167,3 +167,11 @@ test('objeto de biblioteca en una escena: el guion lo acepta solo si está dispo
     await page.close();
   }
 });
+
+test('consultas de anatomía sin relleno', () => {
+  const { anatomyQueries } = require('./asset-library');
+  assert.deepEqual(anatomyQueries('human lungs anatomy model'), ['human lungs anatomy model', 'lungs', 'lung']);
+  assert.deepEqual(anatomyQueries('human arm with blood pressure cuff'), ['human arm with blood pressure cuff', 'arm']);
+  assert.deepEqual(anatomyQueries('heart'), ['heart']);
+  assert.ok(anatomyQueries('human pelvis').includes('pelvis'));
+});
