@@ -8,6 +8,9 @@ import { assetClientConfigFromEnv, modalAssetSearch } from './asset-client';
 import * as fs from 'fs';
 import * as path from 'path';
 import pLimit from 'p-limit';
+
+/** Videos que preparan escenas 3D a la vez en este proceso (ver direct). */
+const DIRECT_LIMIT = pLimit(Math.max(1, Number(process.env.STAGE3D_DIRECT_JOBS) || 1));
 import { VideosService } from '../videos/videos.service';
 import { VideoJob } from '../database/entities/video-job.entity';
 import { VideoScene } from '../database/entities/video-scene.entity';
@@ -184,8 +187,19 @@ export class Stage3dService {
   }
 
   /** Paso generating_scenes: dirige las escenas y guarda el resultado de cada una. */
+  /**
+   * Paso generating_scenes. La preparación 3D abre varios navegadores por video (revisión de distribución y
+   * miniaturas): con varios videos a la vez el servidor se satura y las escenas caen a "simple" por lentitud. Por
+   * eso va de a STAGE3D_DIRECT_JOBS videos (1 por defecto); los demás esperan aquí con el latido activo.
+   */
   async direct(job: VideoJob): Promise<void> {
     if (!this.wants(job)) return;
+    const waiting = DIRECT_LIMIT.activeCount + DIRECT_LIMIT.pendingCount;
+    if (waiting > 0) this.logger.log(`[Stage3d] [${job.id}] Esperando turno para preparar las escenas 3D (${waiting} antes)`);
+    await DIRECT_LIMIT(() => this.directNow(job));
+  }
+
+  private async directNow(job: VideoJob): Promise<void> {
     const client = this.deps.anthropic();
     if (!client || !this.deps.modalConfig()) {
       this.logger.warn(`[Stage3d] [${job.id}] Video stage3d sin ${client ? 'Modal configurado' : 'ANTHROPIC_API_KEY'}: sale classic`);

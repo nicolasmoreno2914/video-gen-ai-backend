@@ -221,3 +221,16 @@ test('guiones por sílaba en español para palabras largas', () => {
   assert.equal(h('Tecnología y casa'), 'Tec-no-lo-gía y casa');
   assert.equal(h('corto'), 'corto');
 });
+
+test('direct: varios videos a la vez preparan sus escenas 3D de uno en uno', async () => {
+  const videos = fakeVideos(scenesFixture());
+  let running = 0, max = 0, done = 0;
+  const make = () => {
+    const s = service(videos) as any;
+    s.directNow = async () => { running++; max = Math.max(max, running); await new Promise((r) => setTimeout(r, 20)); running--; done++; };
+    return s;
+  };
+  await Promise.all([make().direct(job()), make().direct(job()), make().direct(job())]);
+  assert.equal(done, 3);
+  assert.equal(max, 1);
+});
