@@ -44,7 +44,11 @@ export type VisualStyle = 'notebooklm' | 'whiteboard' | 'sketch';
 
 export type YoutubePrivacy = 'public' | 'unlisted' | 'private';
 
-export type ApiProvider = 'openai_chat' | 'openai_dalle' | 'openai_tts' | 'openai_stt' | 'elevenlabs' | 'youtube' | 'internal' | 'modal_gpu';
+export type ApiProvider = 'openai_chat' | 'openai_dalle' | 'openai_tts' | 'openai_stt' | 'elevenlabs' | 'youtube' | 'internal' | 'modal_gpu' | 'anthropic';
+
+/** Tipos de video: slides (classic) o escenas 3D (stage3d, docs/video3d). */
+export const VIDEO_FORMATS = ['classic', 'stage3d'] as const;
+export type VideoFormat = (typeof VIDEO_FORMATS)[number];
 
 export interface GeneratedScene {
   scene_order: number;

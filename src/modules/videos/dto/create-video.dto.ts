@@ -11,6 +11,7 @@ import {
   Max,
 } from 'class-validator';
 import { Type } from 'class-transformer';
+import { VIDEO_FORMATS, VideoFormat } from '../../../common/types';
 
 class BrandDto {
   @IsOptional()
@@ -91,6 +92,11 @@ export class CreateVideoDto {
   @IsOptional()
   @IsBoolean()
   motion_scenes?: boolean;
+
+  /** 'classic' (predeterminado) o 'stage3d'. */
+  @IsOptional()
+  @IsIn(VIDEO_FORMATS)
+  video_format?: VideoFormat;
 
   @IsOptional()
   @IsObject()

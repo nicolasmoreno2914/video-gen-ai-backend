@@ -109,6 +109,7 @@ export class VideosService {
       visual_style: dto.visual_style ?? 'notebooklm',
       dry_run: dto.dry_run ?? false,
       motion_scenes: dto.motion_scenes ?? null,
+      video_format: dto.video_format ?? 'classic',
       brand_logo_url: dto.brand?.logo_url ?? institution?.brand_logo_url ?? null,
       brand_primary_color: dto.brand?.primary_color ?? institution?.brand_primary_color ?? '#003366',
       brand_secondary_color: dto.brand?.secondary_color ?? institution?.brand_secondary_color ?? '#00AEEF',

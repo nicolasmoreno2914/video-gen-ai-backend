@@ -18,6 +18,7 @@ import { WebhookService } from '../webhook/webhook.service';
 import { InstitutionsService } from '../institutions/institutions.service';
 import { CostsService } from '../costs/costs.service';
 import { StorageService } from '../storage/storage.service';
+import { Stage3dService } from '../stage3d/stage3d.service';
 import { VideoJob } from '../database/entities/video-job.entity';
 import { GeneratedScript, STEP_PROGRESS } from '../../common/types';
 import { priceRender, priceStt } from '../costs/cost-config';
@@ -53,6 +54,7 @@ export class VideoProcessor extends WorkerHost implements OnApplicationBootstrap
     private readonly costsService: CostsService,
     private readonly storageService: StorageService,
     private readonly recoveryService: VideoRecoveryService,
+    private readonly stage3dService: Stage3dService,
     private readonly configService: ConfigService<AppConfig>,
   ) {
     super();
@@ -90,7 +92,8 @@ export class VideoProcessor extends WorkerHost implements OnApplicationBootstrap
     const steps = [
       { key: 'analyzing_content', fn: (): Promise<void> => this.analyzeContent(videoJob) },
       { key: 'generating_script', fn: (): Promise<void> => this.generateScript(videoJob) },
-      { key: 'generating_scenes', fn: (): Promise<void> => Promise.resolve() },
+      // Videos stage3d: el director 3D decide y escribe las escenas (los demás no hacen nada aquí)
+      { key: 'generating_scenes', fn: (): Promise<void> => this.directStage3d(videoJob) },
       {
         key: 'generating_images_and_audio',
         skipOnDryRun: false,
@@ -233,13 +236,23 @@ export class VideoProcessor extends WorkerHost implements OnApplicationBootstrap
     }
   }
 
+  private async directStage3d(staleJob: VideoJob): Promise<void> {
+    if (!this.stage3dService.wants(staleJob)) return;
+    await this.stage3dService.direct(await this.videosService.findById(staleJob.id));
+  }
+
   private async generateSlides(job: VideoJob): Promise<void> {
     const scenes = await this.videosService.getScenes(job.id);
-    // Slides animados: los tiempos de la voz deciden cuándo aparece cada elemento
-    if (this.slidesService.isAnimated(job)) {
+    const stage3d = this.stage3dService.wants(job);
+    // Slides animados y escenas 3D: los tiempos de la voz deciden cuándo aparece cada elemento
+    if (this.slidesService.isAnimated(job) || stage3d) {
       await this.audioAlignmentService.alignScenes(job, scenes);
     }
+    // Los slides classic se dibujan siempre: son el respaldo de cada escena 3D y la miniatura
     await this.slidesService.renderAllSlides(job, scenes);
+    if (stage3d) {
+      await this.stage3dService.render(await this.videosService.findById(job.id), await this.videosService.getScenes(job.id));
+    }
   }
 
   private async renderDryRunVideo(job: VideoJob): Promise<void> {

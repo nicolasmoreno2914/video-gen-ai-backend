@@ -101,6 +101,7 @@ export interface DailyCostEntry {
 
 const PROVIDER_CATEGORY: Record<string, keyof CostBreakdown> = {
   openai_chat: 'openai_text',
+  anthropic: 'openai_text',   // Claude (director 3D): mismo rubro "texto" (nombre histórico)
   openai_dalle: 'openai_images',
   // La clave 'elevenlabs' es el bucket de "voz" (nombre histórico, se conserva por
   // compatibilidad con cost_breakdown guardado y la API). Hoy solo lo alimenta OpenAI TTS.
@@ -241,7 +242,7 @@ export class CostsService {
       const cat = providerCategory(row.provider);
       breakdown[cat] += cost;
 
-      if (row.provider === 'openai_chat') {
+      if (row.provider === 'openai_chat' || row.provider === 'anthropic') {
         usage.text_tokens_input += inputUnits;
         usage.text_tokens_output += outputUnits;
       } else if (row.provider === 'openai_dalle') {

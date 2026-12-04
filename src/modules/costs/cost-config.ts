@@ -58,6 +58,30 @@ export function priceChat(model: string, inputTokens: number, outputTokens: numb
   return result(cost, p.verified, !entry);
 }
 
+// ─── Claude (Anthropic) ──────────────────────────────────────────────────────
+// USD por 1M tokens: entrada, lectura de caché, escritura de caché (5 min), salida.
+
+const ANTHROPIC_MODELS: Record<string, { input: number; cacheRead: number; cacheWrite: number; output: number; verified: boolean }> = {
+  'claude-haiku-5-5': { input: 0.1, cacheRead: 0.01, cacheWrite: 0.125, output: 0.5, verified: true },
+  'claude-sonnet-5-5': { input: 2, cacheRead: 0.1, cacheWrite: 2.5, output: 10, verified: true },
+  'claude-opus-5-5': { input: 4, cacheRead: 0.2, cacheWrite: 5, output: 20, verified: true },
+};
+
+export interface AnthropicUsage {
+  inputTokens: number;
+  cacheReadTokens?: number;
+  cacheWriteTokens?: number;
+  outputTokens: number;
+}
+
+export function priceAnthropic(model: string, u: AnthropicUsage): PriceResult {
+  const entry = matchModel(ANTHROPIC_MODELS, model);
+  const p = entry ?? ANTHROPIC_MODELS['claude-opus-5-5'];
+  const cost = (u.inputTokens * p.input + (u.cacheReadTokens ?? 0) * p.cacheRead
+    + (u.cacheWriteTokens ?? 0) * p.cacheWrite + u.outputTokens * p.output) / 1_000_000;
+  return result(cost, p.verified, !entry);
+}
+
 // ─── Imágenes ────────────────────────────────────────────────────────────────
 
 export interface ImageUsage {
@@ -241,6 +265,14 @@ export function repriceUsageLog(log: RepriceableLog): PriceResult | null {
     // elevenlabs: proveedor retirado — sus logs históricos conservan el costo original.
     case 'openai_stt':
       return priceStt(model || 'whisper-1', log.input_units ?? 0);
+    case 'anthropic':
+      if (!model) return null;
+      return priceAnthropic(model, {
+        inputTokens: num(meta.input_tokens),
+        cacheReadTokens: num(meta.cache_read_tokens),
+        cacheWriteTokens: num(meta.cache_write_tokens),
+        outputTokens: log.output_units ?? 0,
+      });
     case 'modal_gpu':
       return priceModalGpu(
         log.input_units ?? 0,

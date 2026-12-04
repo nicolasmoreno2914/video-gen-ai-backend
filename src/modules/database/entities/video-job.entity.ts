@@ -52,6 +52,10 @@ export class VideoJob {
   @Column({ type: 'boolean', nullable: true })
   motion_scenes!: boolean | null;
 
+  /** Tipo de video: 'classic' (slides) o 'stage3d' (escenas 3D donde el director lo logra). */
+  @Column({ type: 'varchar', length: 20, default: 'classic' })
+  video_format!: string;
+
   @Column({ type: 'varchar', length: 500, nullable: true })
   brand_logo_url!: string | null;
 

@@ -17,6 +17,7 @@ import { WebhookModule } from '../webhook/webhook.module';
 import { InstitutionsModule } from '../institutions/institutions.module';
 import { CostsModule } from '../costs/costs.module';
 import { StorageModule } from '../storage/storage.module';
+import { Stage3dModule } from '../stage3d/stage3d.module';
 import { AppConfig } from '../../config/configuration';
 
 @Module({
@@ -62,6 +63,7 @@ import { AppConfig } from '../../config/configuration';
     InstitutionsModule,
     CostsModule,
     StorageModule,
+    Stage3dModule,
   ],
   providers: [VideoProcessor, VideoRecoveryService],
   exports: [BullModule, VideoRecoveryService],

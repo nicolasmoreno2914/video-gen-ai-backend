@@ -247,6 +247,8 @@ export class RendererService {
       }
 
       const fadeOut = Math.max(0, duration - SCENE_FADE);
+      // Escena 3D (video stage3d): el clip dibujado en Modal reemplaza los fotogramas del slide
+      const clip = scene.stage3d_clip_url && fs.existsSync(scene.stage3d_clip_url) ? scene.stage3d_clip_url : null;
       const framesList = SlidesService.framesListPath(slidePath, scene.scene_order);
       const animated = fs.existsSync(framesList);
       // Un fotograma solo cuando algo cambia (ver vfr-frames.ts); el slide fijo es una sola imagen
@@ -254,24 +256,29 @@ export class RendererService {
       const overlayCuts = this.subtitlesMode === 'burned'
         ? opts.entries.flatMap((e) => [e.startMs / 1000, e.endMs / 1000])
         : [];
-      writeFramesList(
-        buildVfrEntries(animated ? readFramesList(framesList) : [{ file: slidePath, hold: duration }], {
-          duration, cuts: overlayCuts, fps: this.fps, fade: SCENE_FADE, maxHold: PROGRESS_BAR_STEP,
-        }),
-        vfrList,
-      );
+      if (!clip) {
+        writeFramesList(
+          buildVfrEntries(animated ? readFramesList(framesList) : [{ file: slidePath, hold: duration }], {
+            duration, cuts: overlayCuts, fps: this.fps, fade: SCENE_FADE, maxHold: PROGRESS_BAR_STEP,
+          }),
+          vfrList,
+        );
+      }
       const escapedSrt = opts.srtPath.replace(/\\/g, '\\\\').replace(/:/g, '\\:').replace(/'/g, "\\'");
       const bar = opts.brand.secondary.replace('#', '0x');
 
-      ffmpeg({ timeout: Math.max(SCENE_TIMEOUT_MIN, Math.ceil(duration * SCENE_TIMEOUT_FACTOR)) })
-        .input(vfrList)
-        .inputOptions(['-f concat', '-safe 0'])
+      const cmd = ffmpeg({ timeout: Math.max(SCENE_TIMEOUT_MIN, Math.ceil(duration * SCENE_TIMEOUT_FACTOR)) });
+      if (clip) cmd.input(clip);
+      else cmd.input(vfrList).inputOptions(['-f concat', '-safe 0']);
+      cmd
         .input(audioPath)
         .complexFilter([
           // Base de tiempo fina para no perder fotogramas cortos. Los JPEG son de rango completo
           // (yuvj420p) y el slide fijo es RGB: todo pasa a yuv420p de rango TV, el formato que
-          // exigen los reproductores. Los slides ya miden 1920×1080.
-          `[0:v]settb=1/${VFR_TIMESCALE},scale=1920:1080:out_range=tv,format=yuv420p` +
+          // exigen los reproductores. Los slides ya miden 1920×1080. El clip 3D (30 fps) se alarga
+          // con su último cuadro si quedara más corto que la escena.
+          (clip ? `[0:v]tpad=stop_mode=clone:stop_duration=${duration.toFixed(3)},` : '[0:v]') +
+          `settb=1/${VFR_TIMESCALE},scale=1920:1080:out_range=tv,format=yuv420p` +
           (this.subtitlesMode === 'burned'
             ? `,subtitles='${escapedSrt}':force_style='${this.subtitleStyle(opts.brand.primary)}'[base]`
             : '[base]'),
@@ -286,7 +293,7 @@ export class RendererService {
           '-map [v]', '-map [a]',
           // Calidad: crf 18 evita bandas en los degradados; stillimage favorece contenido tipo slide
           // crf 16 + GOP de 2 s: margen para la recodificación de YouTube sin bandas en los degradados
-          '-c:v libx264', `-preset ${this.preset}`, '-tune stillimage', '-crf 16', '-g 60', '-profile:v high', '-level 4.1',
+          '-c:v libx264', `-preset ${this.preset}`, ...(clip ? [] : ['-tune stillimage']), '-crf 16', '-g 60', '-profile:v high', '-level 4.1',
           '-c:a aac', '-b:a 160k', '-ar 48000', '-ac 2',
           '-pix_fmt yuv420p',
           // Frecuencia variable: cada imagen dura lo que indica la lista (los reproductores y

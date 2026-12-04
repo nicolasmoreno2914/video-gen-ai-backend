@@ -21,10 +21,11 @@ import { VIDEO_QUEUE, enqueueVideo } from '../queue/queue.constants';
 import { StorageService } from '../storage/storage.service';
 import { CreateVideoDto } from '../videos/dto/create-video.dto';
 import { resolveRequestBrand } from './request-brand';
-import { STEP_LABELS } from '../../common/types';
+import { STEP_LABELS, VIDEO_FORMATS, VideoFormat } from '../../common/types';
 
 import {
   IsBoolean,
+  IsIn,
   IsNumber,
   IsObject,
   IsOptional,
@@ -64,6 +65,11 @@ class ExternalCreateVideoDto {
   @IsOptional()
   @IsBoolean()
   motion_scenes?: boolean;
+
+  /** 'classic' (predeterminado) o 'stage3d' (escenas 3D). */
+  @IsOptional()
+  @IsIn(VIDEO_FORMATS)
+  video_format?: VideoFormat;
 
   @IsOptional()
   @IsString()
@@ -189,6 +195,11 @@ class ExternalBatchCreateDto {
   @IsBoolean()
   motion_scenes?: boolean;
 
+  /** 'classic' (predeterminado) o 'stage3d' (escenas 3D). */
+  @IsOptional()
+  @IsIn(VIDEO_FORMATS)
+  video_format?: VideoFormat;
+
   @IsOptional()
   @IsString()
   @MaxLength(100)
@@ -264,6 +275,7 @@ export class ExternalController {
       institution_id: req.institution_id,
       brand: brand as CreateVideoDto['brand'],
       motion_scenes: body.motion_scenes,
+        video_format: body.video_format,
       course_id: body.course_id ?? '',
       chapter_id: body.chapter_id ?? '',
       title: body.title!,
@@ -345,6 +357,7 @@ export class ExternalController {
         institution_id: req.institution_id,
         brand: brand as CreateVideoDto['brand'],
         motion_scenes: body.motion_scenes,
+        video_format: body.video_format,
         course_id: v.course_id ?? '',
         chapter_id: v.chapter_id ?? '',
         title: v.title,

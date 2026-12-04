@@ -99,6 +99,14 @@ export class VideoScene {
   @Column({ type: 'jsonb', nullable: true })
   motion_spec!: object | null;
 
+  /** Resultado del director 3D (videos stage3d): modo, guion 3D validado, escenario y problemas. */
+  @Column({ type: 'jsonb', nullable: true })
+  stage3d!: object | null;
+
+  /** Clip MP4 (sin audio) de la escena 3D dibujada en Modal; null = la escena usa su slide. */
+  @Column({ type: 'varchar', length: 1000, nullable: true })
+  stage3d_clip_url!: string | null;
+
   @CreateDateColumn()
   created_at!: Date;
 

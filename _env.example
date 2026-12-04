@@ -134,6 +134,15 @@ ENABLE_ZOOM_EFFECT=false
 # ilustraciones, íconos y movimiento (docs/motion/TABLERO.md). Default: off
 # MOTION_SCENES=on
 # MOTION_MAX_SCENES=4
+
+# Videos 3D (video_format: "stage3d" en el pedido; docs/video3d/FASE4.md). Sin estas variables el
+# video sale classic. Claude Haiku escribe las escenas 3D; Modal las dibuja en GPU.
+# ANTHROPIC_API_KEY=
+# STAGE3D_WRITER_MODEL=claude-haiku-5-5
+# STAGE3D_MODAL_SUBMIT_URL=
+# STAGE3D_MODAL_RESULT_URL=
+# STAGE3D_MODAL_KEY=
+# STAGE3D_MODAL_SECRET=
 DEFAULT_DAILY_VIDEO_LIMIT=10
 
 # ── Logging ───────────────────────────────────────────────────
