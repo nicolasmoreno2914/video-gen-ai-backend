@@ -362,7 +362,7 @@ export class Stage3dService {
       if (row?.status !== 'approved' || !row.mesh_path || !fs.existsSync(row.mesh_path)) continue;
       out.set(key, {
         key, label: row.label_es, mesh: JSON.parse(fs.readFileSync(row.mesh_path, 'utf8')),
-        credit: row.license && row.license !== 'CC0 1.0'
+        credit: row.license?.startsWith('CC BY')
           ? { title: row.title ?? key, author: row.author ?? '', url: row.url ?? '', license: row.license } : null,
       });
     }

@@ -41,6 +41,7 @@ image = (
         "sentence-transformers==3.3.1", "torch==2.5.1", "trimesh==4.5.3", "fast-simplification==0.1.9",
         "pillow==11.0.0", "scipy==1.14.1", "fastapi[standard]==0.115.5",
     )
+    .env({"HF_HUB_DOWNLOAD_TIMEOUT": "60", "HF_HUB_ETAG_TIMEOUT": "30"})
 )
 
 
@@ -228,7 +229,15 @@ def prepare(uid: str, path: str) -> dict:
     from huggingface_hub import hf_hub_download
 
     t0 = time.time()
-    p = hf_hub_download("allenai/objaverse", path, repo_type="dataset", cache_dir="/tmp/hf")
+    # La CDN de Hugging Face a veces tarda en responder: hasta 3 intentos (y 60 s de lectura, ver la imagen)
+    for attempt in range(3):
+        try:
+            p = hf_hub_download("allenai/objaverse", path, repo_type="dataset", cache_dir="/tmp/hf")
+            break
+        except Exception:  # noqa: BLE001
+            if attempt == 2:
+                raise
+            time.sleep(2 + 3 * attempt)
     mesh = to_s3d_mesh(open(p, "rb").read())
     mesh["uid"] = uid
     mesh["seconds"] = round(time.time() - t0, 2)
@@ -425,6 +434,19 @@ def try_anatomy(q: str = "human heart"):
     top = Anatomy().search.remote([q.split("|")[0]], 1)[0][0]
     m = Anatomy().mesh.remote(top["id"])
     print("malla:", m["name"], m["faces"], "caras,", len(m["groups"]), "partes:", sorted({g["n"] for g in m["groups"]})[:12])
+
+
+@app.local_entrypoint()
+def dump(q: str = "human heart", out: str = "mesh.json", anatomy: bool = True):
+    """Guarda la malla S3D del mejor resultado (para pruebas locales del motor)."""
+    if anatomy:
+        top = Anatomy().search.remote([q], 1)[0][0]
+        m = Anatomy().mesh.remote(top["id"])
+    else:
+        top = Library().search.remote([q], 1)[0][0]
+        m = prepare.remote(top["uid"], top["path"])
+    open(out, "w").write(json.dumps(m))
+    print("guardado", out, m.get("name", top.get("name")), m["faces"], "caras")
 
 
 @app.local_entrypoint()

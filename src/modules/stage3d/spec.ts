@@ -60,7 +60,15 @@ export type Stage3dAction =
   | { do: 'count'; target: string; to: number }
   | { do: 'mark'; target: string; as: 'correct' | 'incorrect' }
   | { do: 'shot'; name: string }
-  | { do: 'stage'; name: string; args: Record<string, StageArgValue> };
+  | { do: 'stage'; name: string; args: Record<string, StageArgValue> }
+  /** Objetos de biblioteca (fase 3): resaltar una parte con su nombre en español, separar partes, cortar para ver
+   *  por dentro; y un flujo de partículas entre dos piezas (sangre, agua, petróleo, aire, energía, datos). */
+  | { do: 'focus_part'; target: string; part: string; text: string | null }
+  | { do: 'explode'; target: string }
+  | { do: 'cut'; target: string }
+  | { do: 'stream'; from: string; to: string; what: typeof STREAM_KINDS[number] };
+
+export const STREAM_KINDS = ['blood', 'water', 'oil', 'air', 'energy', 'data'] as const;
 
 export interface Stage3dBeat { cue: string; actions: Stage3dAction[] }
 
@@ -116,7 +124,11 @@ const isRight = (spot: string) => spot === 'right' || spot.endsWith('_right');
 
 /** Objetos de la biblioteca (fase 1): `prop: "m:<concepto>"`. Sin lista, se acepta cualquier clave bien formada. */
 export const MODEL_PREFIX = 'm:';
-export interface ResolveContext { models?: ReadonlySet<string> }
+export interface ResolveContext {
+  models?: ReadonlySet<string>;
+  /** Partes con nombre de cada objeto de biblioteca (anatomía: "left ventricle"…). */
+  modelParts?: Readonly<Record<string, string[]>>;
+}
 export const isModelProp = (prop: string | null | undefined): boolean => !!prop && prop.startsWith(MODEL_PREFIX);
 
 function parsePiece(raw: Record<string, unknown>, i: number, stage: StageDef, ctx: ResolveContext = {}): Stage3dPiece {
@@ -229,7 +241,7 @@ function parseStageArgs(name: string, rawArgs: unknown, kinds: Readonly<Record<s
 }
 
 function parseAction(raw: Record<string, unknown>, where: string, stage: StageDef, pattern: PatternDef): Stage3dAction {
-  const kinds = ['show', 'hide', 'highlight', 'point', 'walk', 'gesture', 'wear', 'stamp', 'count', 'mark', 'shot', 'stage'] as const;
+  const kinds = ['show', 'hide', 'highlight', 'point', 'walk', 'gesture', 'wear', 'stamp', 'count', 'mark', 'shot', 'stage', 'focus_part', 'explode', 'cut', 'stream'] as const;
   const d = pick(raw.do, kinds, `${where}: do`);
   switch (d) {
     case 'show':
@@ -257,6 +269,13 @@ function parseAction(raw: Record<string, unknown>, where: string, stage: StageDe
       }
       return { do: d, name };
     }
+    case 'focus_part':
+      return { do: d, target: str(raw.target, 30), part: str(raw.part, 80), text: text(raw.text, TEXT_MAX.label, `${where}: text`, { required: false, maxWord: MAX_WORD }) };
+    case 'explode':
+    case 'cut':
+      return { do: d, target: str(raw.target, 30) };
+    case 'stream':
+      return { do: d, from: str(raw.from, 30), to: str(raw.to, 30), what: raw.what == null ? 'blood' : pick(raw.what, STREAM_KINDS, `${where}: what`) };
     case 'stage': {
       const name = str(raw.name, 30);
       const argKinds = stage.actions[name];
@@ -270,7 +289,7 @@ function parseAction(raw: Record<string, unknown>, where: string, stage: StageDe
 }
 
 /** Revisa que cada acción apunte a algo que existe y que la visibilidad sea coherente en el tiempo. */
-function checkReferences(beats: Stage3dBeat[], pieces: Stage3dPiece[], stage: StageDef): void {
+function checkReferences(beats: Stage3dBeat[], pieces: Stage3dPiece[], stage: StageDef, ctx: ResolveContext = {}): void {
   const byId = new Map(pieces.map((p) => [p.id, p]));
   const visible = new Map(pieces.map((p) => [p.id, p.visible]));
   const ids = pieces.map((p) => p.id).join(', ');
@@ -306,6 +325,27 @@ function checkReferences(beats: Stage3dBeat[], pieces: Stage3dPiece[], stage: St
       case 'mark':
         piece(a.target, where);
         mustBeVisible(a.target, where);
+        break;
+      case 'focus_part':
+      case 'explode':
+      case 'cut': {
+        const p = piece(a.target, where);
+        if (!isModelProp(p.prop)) throw new Stage3dSpecError(`${where}: "${a.target}" no es un objeto de biblioteca (prop "m:…"); ${a.do} solo sirve con esos`);
+        mustBeVisible(a.target, where);
+        if (a.do === 'focus_part' && ctx.modelParts) {
+          const parts = ctx.modelParts[p.prop!.slice(MODEL_PREFIX.length)] ?? [];
+          if (!parts.some((n) => n.includes(a.part))) {
+            throw new Stage3dSpecError(`${where}: la parte "${a.part}" no existe en "${p.prop}"` + (parts.length ? ` (partes: ${parts.slice(0, 30).join(', ')})` : ' (este objeto no tiene partes)'));
+          }
+        }
+        break;
+      }
+      case 'stream':
+        piece(a.from, where);
+        piece(a.to, where);
+        mustBeVisible(a.from, where);
+        mustBeVisible(a.to, where);
+        if (a.from === a.to) throw new Stage3dSpecError(`${where}: stream necesita dos piezas distintas`);
         break;
       case 'count': {
         const p = piece(a.target, where);
@@ -493,7 +533,7 @@ export function resolveStage3dSpec(raw: unknown, narration: string, ctx: Resolve
     const first = beats.flatMap((b) => b.actions).find((a) => (a.do === 'show' || a.do === 'hide') && a.target === p.id);
     if (first?.do === 'show') p.visible = false;
   }
-  checkReferences(beats, pieces, stage);
+  checkReferences(beats, pieces, stage, ctx);
   const world = stageId === 'world' ? parseWorld(r.world) : undefined;
   if (world) checkWorld(beats, pieces, world);
   checkCues(beats, narration);

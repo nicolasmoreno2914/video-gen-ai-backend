@@ -103,6 +103,22 @@ test('varias escenas piden lo mismo a la vez: se busca una sola vez; un error no
   assert.deepEqual(await bad.l.resolveAll([e]), []);
 });
 
+test('fase 2: lo que no está se crea con el generador (tope por video), la visión decide; nunca anatomía', async () => {
+  let made = 0;
+  const gen = { name: 'fake-gen', license: 'propio', async generate() { made++; return boxMesh('#16A34A'); } };
+  const noHits = { async search() { return [[]]; }, async prepare() { return boxMesh(); } };
+  const { l, rows } = lib({ search: noHits, generator: gen, maxGenerated: 1, vision: async () => ({ pick: 1 }) });
+  const a = await l.resolve({ es: 'regadera de jardín', en: 'garden watering can' });
+  assert.equal(a?.key, 'garden_watering_can');
+  assert.equal(rows.get('garden_watering_can')?.source, 'generated');
+  assert.equal(a?.credit, null); // lo creado por nosotros no lleva crédito
+  assert.equal(await l.resolve({ es: 'pala', en: 'shovel' }), null); // tope de 1 por video
+  assert.equal(made, 1);
+  const anat = lib({ search: noHits, generator: gen, vision: async () => ({ pick: 1 }) });
+  assert.equal(await anat.l.resolve({ es: 'bazo', en: 'spleen', anatomy: true }), null);
+  assert.equal(made, 1);
+});
+
 let browser: Browser;
 before(async () => { browser = await launchStage3dBrowser(); });
 after(async () => { await browser?.close(); });

@@ -34,6 +34,7 @@ export function speechSpans(words: WordTiming[] | null, gap = 0.3): Array<[numbe
 export const ACTION_SECONDS = {
   show: 0.5, hide: 0.5, highlight: 0.8, point: 1.0, walk: 1.6, gesture: 1.4, wear: 1.3,
   stamp: 0.7, count: 1.2, mark: 0.6, shot: 1.8,
+  focus_part: 1.0, explode: 1.8, cut: 1.6, stream: 1.0,
 } as const;
 
 /** Acciones que van "al ritmo de la voz" (escribir, teclear, llenar filas): se estiran hasta el siguiente beat. */
@@ -100,7 +101,8 @@ export function buildTimeline(spec: Stage3dSpec, words: WordTiming[] | null, dur
       const who = actorOf(action);
       if (who && action.do !== 'walk' && walkEnd.has(who)) start = Math.max(start, walkEnd.get(who)!);
       let end = start + actionSeconds(action);
-      if (action.do === 'stage' && PROGRESSIVE.has(action.name)) {
+      // El flujo de partículas sigue mientras se habla de él (como los procesos del mundo)
+      if ((action.do === 'stage' && PROGRESSIVE.has(action.name)) || action.do === 'stream') {
         const nextBeat = bi + 1 < beatStarts.length ? beatStarts[bi + 1] : duration;
         end = Math.max(end, Math.min(nextBeat - PROGRESSIVE_GAP, start + MAX_PROGRESSIVE));
       }

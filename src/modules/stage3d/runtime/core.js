@@ -138,6 +138,7 @@
     var THREE = window.THREE;
     var canvas = document.getElementById('gl');
     var renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true, preserveDrawingBuffer: true });
+    renderer.localClippingEnabled = true; // corte de los objetos de biblioteca
     renderer.setPixelRatio(1);
     renderer.setSize(W, H, false);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -244,7 +245,23 @@
         });
         obj.visible = v > 0.001;
         obj.scale.setScalar(obj.userData.baseScale * ease.back(v) * (1 + 0.08 * pulse));
+        if (obj.userData.model && S3D.models) S3D.models.seek(ctx, obj, p.id, t, acts);
       });
+      // Flujos de partículas entre piezas (sangre, agua, petróleo…)
+      if (S3D.models) {
+        S3D.models.streams(ctx, t, acts, function (id) {
+          var pc = cfg.spec.pieces.filter(function (q) { return q.id === id; })[0];
+          if (!pc) return null;
+          var o = props[id] || (actors[id] && actors[id].root);
+          var v3 = new THREE.Vector3();
+          if (o) {
+            var bb = new THREE.Box3().setFromObject(o);
+            return bb.isEmpty() ? o.position.clone() : bb.getCenter(v3);
+          }
+          var sp = stage.spots[pc.spot];
+          return sp ? v3.set(sp.pos[0], sp.pos[1] + 0.5, sp.pos[2]) : null;
+        });
+      }
       if (stage.seek) stage.seek(t, acts);
       scene.updateMatrixWorld();
       if (!opts || opts.draw !== false) renderer.render(scene, camera);

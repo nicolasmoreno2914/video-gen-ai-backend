@@ -20,8 +20,10 @@ export function assetClientConfigFromEnv(env: NodeJS.ProcessEnv = process.env): 
   const searchUrl = env.STAGE3D_ASSETS_SEARCH_URL?.trim();
   const key = env.STAGE3D_MODAL_KEY?.trim();
   const secret = env.STAGE3D_MODAL_SECRET?.trim();
-  if (!searchUrl || !key || !secret || !/-search\.modal\.run\/?$/.test(searchUrl)) return null;
-  const fn = (name: string) => searchUrl.replace(/-search(\.modal\.run\/?)$/, `-${name}$1`);
+  // (también las URLs de prueba de `modal serve`: …-search-dev.us-east.modal.run)
+  const m = searchUrl ? /^(.*)-search(-dev)?(\.(?:[a-z0-9-]+\.)?modal\.run)\/?$/.exec(searchUrl) : null;
+  if (!searchUrl || !key || !secret || !m) return null;
+  const fn = (name: string) => `${m[1]}-${name}${m[2] ?? ''}${m[3]}`;
   return { searchUrl, prepareUrl: fn('prepare-model'), anatomySearchUrl: fn('anatomy-search'), anatomyMeshUrl: fn('anatomy-mesh'), key, secret };
 }
 

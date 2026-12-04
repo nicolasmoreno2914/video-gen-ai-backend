@@ -71,6 +71,17 @@ export interface AssetSearch {
   anatomyMesh?(id: string): Promise<S3dMesh & { name: string; credit: string }>;
 }
 
+/**
+ * Fase 2: crear con IA un objeto que no está en la biblioteca (solo objetos, nunca anatomía). El proveedor
+ * (API o modelo abierto) devuelve la malla ya convertida al estilo del motor; la revisión visual decide igual.
+ */
+export interface AssetGenerator {
+  /** Nombre del proveedor y licencia de lo generado (para el registro y los créditos). */
+  readonly name: string;
+  readonly license: string;
+  generate(e: Entity3d): Promise<S3dMesh>;
+}
+
 export interface ResolvedConcept {
   key: string;
   label: string;
@@ -84,7 +95,7 @@ const RETRY_NONE_MS = 14 * 24 * 3600_000;
 const CANDIDATES = 3;
 const MIN_SCORE = 0.55;
 /** La anatomía exige un nombre casi igual ("human heart" → "heart"): mejor una tarjeta que el órgano equivocado. */
-const ANATOMY_MIN_SCORE = 0.78;
+const ANATOMY_MIN_SCORE = 0.76;
 
 /** Clave estable de un concepto: la búsqueda en inglés en minúsculas, sin tildes ni signos. */
 export function conceptKey(en: string): string {
@@ -134,8 +145,13 @@ export class AssetLibrary {
       modelsJs: string;
       logger: Logger;
       jobId: string;
+      /** Fase 2 (opcional): crear lo que no esté; con un tope de objetos nuevos por video. */
+      generator?: AssetGenerator | null;
+      maxGenerated?: number;
     },
   ) {}
+
+  private generated = 0;
 
   private meshFile(key: string): string {
     return path.join(this.deps.dir, `${key}.json`);
@@ -144,7 +160,7 @@ export class AssetLibrary {
   private load(row: ConceptRow): ResolvedConcept | null {
     if (row.status !== 'approved' || !row.mesh_path || !fs.existsSync(row.mesh_path)) return null;
     const mesh = JSON.parse(fs.readFileSync(row.mesh_path, 'utf8')) as S3dMesh;
-    const credit = row.license && row.license !== 'CC0 1.0'
+    const credit = row.license?.startsWith('CC BY')
       ? { title: row.title ?? row.key, author: row.author ?? '', url: row.url ?? '', license: row.license }
       : null;
     return { key: row.key, label: row.label_es, mesh, credit };
@@ -167,6 +183,32 @@ export class AssetLibrary {
       this.pending.set(key, p);
     }
     return p;
+  }
+
+  /** Crea el objeto con IA (si hay generador y no se pasó el tope del video) y lo aprueba la revisión visual. */
+  private async tryGenerate(key: string, e: Entity3d): Promise<ResolvedConcept | null> {
+    const { generator, vision } = this.deps;
+    if (!generator || !vision || e.anatomy) return null;
+    if (this.generated >= (this.deps.maxGenerated ?? 3)) return null;
+    this.generated++;
+    const mesh = await generator.generate(e);
+    if (!mesh.groups.length) return null;
+    const thumb = await this.deps.shot(thumbHtml(this.deps.threeJs, this.deps.modelsJs, mesh), { width: 512, height: 512 });
+    const verdict = await vision(await this.deps.shot(rowHtml([thumb]), { width: 512, height: 512 }), VERIFY_PROMPT(e, 1));
+    if (Number(verdict.pick) !== 1) {
+      this.deps.logger.log(`[AssetLibrary] [${this.deps.jobId}] "${e.es}": el objeto creado no se reconoce (${String(verdict.reason ?? '')})`);
+      return null;
+    }
+    fs.mkdirSync(this.deps.dir, { recursive: true });
+    const file = this.meshFile(key);
+    fs.writeFileSync(file, JSON.stringify({ groups: mesh.groups, size: mesh.size, faces: mesh.faces }));
+    const row: ConceptRow = {
+      key, label_es: e.es, query_en: e.en, status: 'approved', source: 'generated', source_id: generator.name,
+      license: generator.license, author: null, title: e.en, url: null, mesh_path: file, anatomy: false,
+    };
+    await this.deps.store.save(row);
+    this.deps.logger.log(`[AssetLibrary] [${this.deps.jobId}] "${e.es}" → creado con ${generator.name} (${mesh.faces ?? '?'} caras)`);
+    return this.load(row);
   }
 
   private async resolveAnatomy(key: string, e: Entity3d): Promise<ResolvedConcept | null> {
@@ -204,6 +246,11 @@ export class AssetLibrary {
     const [cands] = await search.search([e.en], 8);
     const good = (cands ?? []).filter((c) => c.score >= MIN_SCORE).slice(0, CANDIDATES);
     const none = async (reason: string) => {
+      const made = await this.tryGenerate(key, e).catch((err: unknown) => {
+        this.deps.logger.warn(`[AssetLibrary] [${this.deps.jobId}] "${e.es}": no se pudo crear (${err instanceof Error ? err.message : String(err)})`);
+        return null;
+      });
+      if (made) return made;
       this.deps.logger.log(`[AssetLibrary] [${this.deps.jobId}] "${e.es}" (${e.en}): sin modelo (${reason})`);
       await this.deps.store.save({ key, label_es: e.es, query_en: e.en, status: 'none', source: null, source_id: null,
         license: null, author: null, title: null, url: null, mesh_path: null, anatomy: !!e.anatomy });

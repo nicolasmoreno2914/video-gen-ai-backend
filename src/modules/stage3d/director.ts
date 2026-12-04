@@ -188,10 +188,18 @@ export async function directStage3dScenes(scenes: Stage3dSceneInput[], opts: Sta
       logger.log(`[Stage3dDirector] [${jobId}] Escena ${p.scene.scene_order}: biblioteca ${concepts.map((c) => `${c.label}=${c.key}`).join(', ')}`);
     }
     const models = new Set(concepts.map((c) => c.key));
+    const modelParts = Object.fromEntries(concepts.map((c) => [c.key, [...new Set(c.mesh.groups.map((g) => g.n).filter((n): n is string => !!n))]]));
+    const partsText = (key: string) => {
+      const parts = modelParts[key] ?? [];
+      return parts.length ? ` (partes: ${parts.slice(0, 40).join(', ')})` : '';
+    };
     const library = concepts.length
       ? `OBJETOS DE BIBLIOTECA (modelos 3D reales de lo que se nombra; úsalos como protagonistas con kind "prop" y prop ` +
         `"${MODEL_PREFIX}<clave>", en un lugar de piso como center, left o right; size opcional small|medium|large|huge): ` +
-        `${concepts.map((c) => `${MODEL_PREFIX}${c.key} = ${c.label}`).join('; ')}\n`
+        `${concepts.map((c) => `${MODEL_PREFIX}${c.key} = ${c.label}${partsText(c.key)}`).join('; ')}\n` +
+        'ACCIONES CON ESTOS OBJETOS: {"do":"focus_part","target":id,"part":"<parte o palabra de una parte, en inglés>","text":"nombre en ' +
+        'español"} resalta esa parte; {"do":"explode","target":id} separa sus partes; {"do":"cut","target":id} lo corta para ver ' +
+        'por dentro; {"do":"stream","from":id,"to":id,"what":"blood|water|oil|air|energy|data"} muestra un flujo entre dos piezas.\n'
       : '';
     let feedback = '';
     let lastRaw = '';
@@ -209,7 +217,7 @@ export async function directStage3dScenes(scenes: Stage3dSceneInput[], opts: Sta
         if (fixes.length) logger.log(`[Stage3dDirector] [${jobId}] Escena ${p.scene.scene_order}: acomodado ${fixes.join('; ')}`);
         lastRaw = JSON.stringify(raw);
         fixImages(raw, p.sceneImage);
-        const parsed = resolveStage3dSpec(raw, narration, { models });
+        const parsed = resolveStage3dSpec(raw, narration, { models, modelParts });
         checkStage3dNumbers(parsed, narration);
         checkLiteralProps(parsed, narration);
         // Distribución: lo que se pueda acomodar en código (piezas flotantes encimadas o fuera de
