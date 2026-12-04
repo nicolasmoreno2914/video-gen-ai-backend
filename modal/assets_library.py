@@ -155,8 +155,16 @@ def _flat_color(geom):
             if base.max() <= 1.0:
                 base = base * 255
             if img is not None:
-                small = np.asarray(img.convert("RGB").resize((32, 32))).reshape(-1, 3).astype(float)
-                return small.mean(axis=0) * (base / 255.0)
+                # Color dominante (no el promedio, que apaga los colores: un extintor rojo salía marrón)
+                px = np.asarray(img.convert("RGB").resize((32, 32))).reshape(-1, 3).astype(float)
+                c = px[np.linspace(0, len(px) - 1, 4).astype(int)].copy()
+                for _ in range(6):
+                    lab = np.argmin(((px[:, None, :] - c[None]) ** 2).sum(-1), axis=1)
+                    for j in range(len(c)):
+                        if (lab == j).any():
+                            c[j] = px[lab == j].mean(axis=0)
+                dom = c[np.bincount(lab, minlength=len(c)).argmax()]
+                return dom * (base / 255.0)
             return base
     except Exception:  # noqa: BLE001
         pass

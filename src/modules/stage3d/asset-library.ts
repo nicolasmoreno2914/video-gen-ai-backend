@@ -214,13 +214,28 @@ export class AssetLibrary {
   private async resolveAnatomy(key: string, e: Entity3d): Promise<ResolvedConcept | null> {
     const s = this.deps.search;
     if (!s?.anatomySearch || !s.anatomyMesh) return null;
-    const [cands] = await s.anatomySearch([e.en], 3);
-    const top = cands?.[0];
-    if (!top || top.score < ANATOMY_MIN_SCORE) {
-      this.deps.logger.log(`[AssetLibrary] [${this.deps.jobId}] "${e.es}" (${e.en}): sin modelo anatómico (${top ? top.name + ' ' + top.score : 'sin candidatos'})`);
+    const [cands] = await s.anatomySearch([e.en], 5);
+    const good = (cands ?? []).filter((c) => c.score >= ANATOMY_MIN_SCORE).slice(0, CANDIDATES);
+    if (!good.length) {
+      this.deps.logger.log(`[AssetLibrary] [${this.deps.jobId}] "${e.es}" (${e.en}): sin modelo anatómico (${cands?.[0] ? cands[0].name + ' ' + cands[0].score : 'sin candidatos'})`);
       return null;
     }
-    const mesh = await s.anatomyMesh(top.id);
+    const meshes = await Promise.all(good.map((c) => s.anatomyMesh!(c.id).catch(() => null)));
+    const ok = good.map((c, i) => ({ c, m: meshes[i] })).filter((x): x is { c: AnatomyCandidate; m: S3dMesh & { name: string; credit: string } } => !!x.m && x.m.groups.length > 0);
+    if (!ok.length) return null;
+    // La fuente es curada (exacta), pero un concepto puede venir incompleto (p. ej. solo los vasos de un
+    // pulmón): la revisión visual elige el que se reconoce como el órgano. Sin visión, el de mejor puntaje.
+    let pick = 1;
+    if (this.deps.vision) {
+      const thumbs = await Promise.all(ok.map((x) => this.deps.shot(thumbHtml(this.deps.threeJs, this.deps.modelsJs, x.m), { width: 512, height: 512 })));
+      const verdict = await this.deps.vision(await this.deps.shot(rowHtml(thumbs), { width: 512 * thumbs.length, height: 512 }), VERIFY_PROMPT(e, ok.length));
+      pick = Number(verdict.pick);
+      if (!Number.isInteger(pick) || pick < 1 || pick > ok.length) {
+        this.deps.logger.log(`[AssetLibrary] [${this.deps.jobId}] "${e.es}": ningún modelo anatómico se reconoce (${String(verdict.reason ?? '')})`);
+        return null;
+      }
+    }
+    const { c: top, m: mesh } = ok[pick - 1];
     fs.mkdirSync(this.deps.dir, { recursive: true });
     const file = this.meshFile(key);
     fs.writeFileSync(file, JSON.stringify({ groups: mesh.groups, size: mesh.size, faces: mesh.faces }));

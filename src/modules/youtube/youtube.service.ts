@@ -16,6 +16,8 @@ export interface YoutubeUploadResult {
 
 
 /** Aviso de transparencia: las imágenes y la voz del video están generadas con IA. */
+import { creditsText } from '../webhook/credits';
+
 export const AI_DISCLOSURE = 'Imágenes y voz generadas con inteligencia artificial.';
 @Injectable()
 export class YouTubeService {
@@ -76,7 +78,9 @@ export class YouTubeService {
     const title = job.youtube_title ?? job.title;
     const description =
       (job.youtube_description ?? `Video educativo generado por Video Engine IA\nTítulo: ${job.title}`) +
-      `\n\n${AI_DISCLOSURE}`;
+      `\n\n${AI_DISCLOSURE}` +
+      // Videos 3D: crédito de los modelos con licencia CC BY (lo exige la licencia)
+      (creditsText(job.stage3d_credits) ? `\n\n${creditsText(job.stage3d_credits)}` : '');
     const privacyStatus = job.youtube_privacy ?? 'unlisted';
 
     this.logger.log(`[YouTubeService] [${job.id}] Subiendo a YouTube: "${title}"`);

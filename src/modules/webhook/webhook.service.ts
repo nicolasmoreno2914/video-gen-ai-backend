@@ -2,6 +2,9 @@ import { Injectable, Logger } from '@nestjs/common';
 import axios from 'axios';
 import { VideoJob } from '../database/entities/video-job.entity';
 import { AI_DISCLOSURE } from '../youtube/youtube.service';
+import { creditsText } from './credits';
+
+export { creditsText };
 
 @Injectable()
 export class WebhookService {
@@ -31,6 +34,8 @@ export class WebhookService {
       visual_style: job.visual_style,
       // Para que la integración lo muestre en la descripción o créditos del video
       ai_disclosure: AI_DISCLOSURE,
+      // Videos 3D: modelos con licencia CC BY usados (título, autor, enlace, licencia) — van en la descripción
+      model_credits: creditsText(job.stage3d_credits),
     };
 
     await this.sendWithRetry(job.callback_url, payload, job.id);

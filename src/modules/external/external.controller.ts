@@ -22,6 +22,7 @@ import { StorageService } from '../storage/storage.service';
 import { CreateVideoDto } from '../videos/dto/create-video.dto';
 import { resolveRequestBrand } from './request-brand';
 import { STEP_LABELS, VIDEO_FORMATS, VideoFormat } from '../../common/types';
+import { creditsText } from '../webhook/webhook.service';
 
 import {
   IsBoolean,
@@ -529,6 +530,8 @@ export class ExternalController {
         ? `${process.env.PUBLIC_API_URL ?? 'https://videosb.nomaddi.com'}/api/videos/${jobId}/download`
         : null,
       duration_seconds: status.duration_seconds,
+      // Videos 3D: créditos de los modelos CC BY usados (para la descripción del video)
+      model_credits: creditsText(job.stage3d_credits),
       error: status.error,
       auto_retry_count: job.auto_retry_count,
       next_retry_at: job.next_retry_at,

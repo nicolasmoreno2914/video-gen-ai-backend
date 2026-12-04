@@ -80,7 +80,7 @@ test('anatomía: nunca se busca en Objaverse; solo BodyParts3D con un nombre cas
   const { l, calls } = lib();
   assert.equal(await l.resolve({ es: 'corazón', en: 'human heart', anatomy: true }), null);
   assert.equal(calls.search, 0);
-  const bp = lib({ search: {
+  const bp = lib({ vision: async () => ({ pick: 1 }), search: {
     async search() { throw new Error('no debe buscar en Objaverse'); },
     async prepare() { return boxMesh(); },
     async anatomySearch(q: string[]) { return [q[0] === 'human heart' ? [{ id: 'FMA7088', name: 'heart', elements: 12, score: 0.91 }] : [{ id: 'FMA1', name: 'nose', elements: 1, score: 0.5 }]]; },
