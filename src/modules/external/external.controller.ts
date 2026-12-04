@@ -184,9 +184,14 @@ class BatchVideoItemDto {
   @IsOptional()
   @IsObject()
   external_metadata?: Record<string, unknown>;
+
+  /** Formato de este video; gana sobre el del lote. */
+  @IsOptional()
+  @IsIn(VIDEO_FORMATS)
+  video_format?: VideoFormat;
 }
 
-class ExternalBatchCreateDto {
+export class ExternalBatchCreateDto {
   @IsOptional()
   @IsBoolean()
   test_only?: boolean;
@@ -358,7 +363,7 @@ export class ExternalController {
         institution_id: req.institution_id,
         brand: brand as CreateVideoDto['brand'],
         motion_scenes: body.motion_scenes,
-        video_format: body.video_format,
+        video_format: v.video_format ?? body.video_format,
         course_id: v.course_id ?? '',
         chapter_id: v.chapter_id ?? '',
         title: v.title,
