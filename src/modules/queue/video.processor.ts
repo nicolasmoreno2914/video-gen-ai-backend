@@ -1,3 +1,4 @@
+import type { GeneratedScene } from '../../common/types';
 import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { Logger, OnApplicationBootstrap } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -238,7 +239,28 @@ export class VideoProcessor extends WorkerHost implements OnApplicationBootstrap
 
   private async directStage3d(staleJob: VideoJob): Promise<void> {
     if (!this.stage3dService.wants(staleJob)) return;
-    await this.stage3dService.direct(await this.videosService.findById(staleJob.id));
+    const job = await this.videosService.findById(staleJob.id);
+    await this.stage3dService.direct(job);
+    // Lo que el 3D no alcanzó a mostrar (escena simple o classic) puede ir como animación 2D
+    const scenes = await this.videosService.getScenes(job.id);
+    const fallbacks = scenes.filter((s) => {
+      const st = s.stage3d as { mode?: string } | null;
+      return st && (st.mode === 'simple' || st.mode === 'classic') && s.layout_type !== 'motion_scene';
+    });
+    const animated = await this.aiService.animateStage3dFallbacks(job, fallbacks.map((s) => ({
+      scene_order: s.scene_order, title: s.title ?? '', narration: s.narration ?? '', layout_type: s.layout_type,
+      estimated_duration_seconds: s.estimated_duration_seconds, image_prompt: s.image_prompt, requires_ai_image: s.requires_ai_image,
+    }) as unknown as GeneratedScene));
+    for (const a of animated) {
+      const scene = fallbacks.find((s) => s.scene_order === a.scene_order)!;
+      const st = scene.stage3d as Record<string, unknown>;
+      await this.videosService.updateScene(scene.id, {
+        layout_type: a.layout_type, motion_spec: a.motion_spec, requires_ai_image: false, image_prompt: null,
+        // La escena deja de ser 3D: el render 3D la salta y queda la animación
+        stage3d: { ...st, mode: 'classic', spec: null, problems: [...((st.problems as string[]) ?? []), 'animación 2D en su lugar'] },
+      } as never);
+    }
+    if (animated.length) this.logger.log(`[VideoProcessor] [${job.id}] ${animated.length} escenas sin 3D van como animación`);
   }
 
   private async generateSlides(job: VideoJob): Promise<void> {

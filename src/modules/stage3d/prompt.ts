@@ -67,6 +67,8 @@ REGLAS:
 5. "entities": de 1 a 4 cosas CONCRETAS que la narración nombra y que se pueden mostrar como objeto 3D: {"es": como lo dice
    la narración, "en": búsqueda en inglés de ese objeto (2 a 6 palabras, concreta: "blood pressure monitor with arm cuff"),
    "anatomy": true si es una parte del cuerpo humano}. Nada que la narración no nombre; no conceptos abstractos.
+   Para una parte de un órgano (válvula, ventrículo, aurícula, alvéolo) pide el órgano completo (corazón, pulmones): la
+   escena resalta la parte.
 6. NUNCA elijas un escenario por metáfora: el corazón no es un pozo, la sangre no es petróleo. El cuerpo humano, la salud
    va en "studio" (el órgano o el aparato que se nombra) o en "classroom" (conceptos), o "office" si es una situación de trabajo.
 Responde SOLO JSON: {"scenes": [{"scene_order": 2, "stage": "classroom", "pattern": "steps", "idea": "qué se ve, en una frase",

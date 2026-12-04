@@ -95,13 +95,13 @@ const RETRY_NONE_MS = 14 * 24 * 3600_000;
 const CANDIDATES = 3;
 const MIN_SCORE = 0.55;
 /** La anatomía exige un nombre casi igual ("human heart" → "heart"): mejor una tarjeta que el órgano equivocado. */
-const ANATOMY_MIN_SCORE = 0.76;
+const ANATOMY_MIN_SCORE = 0.72;
 
 /** "human lungs anatomy model" puntúa bajo contra los nombres de BodyParts3D ("left lung"): se busca también
  *  sin las palabras de relleno, sin lo que va después de "with" y en singular. */
 export function anatomyQueries(en: string): string[] {
-  const base = en.toLowerCase().split(/\b(?:with|showing|and its)\b/)[0]
-    .replace(/\b(?:human|anatomy|anatomical|model|3d|organ|realistic|of the body)\b/g, ' ').replace(/\s+/g, ' ').trim();
+  const base = en.toLowerCase().split(/\b(?:with|showing|and its|by|blocked|in the|during)\b/)[0]
+    .replace(/\b(?:human|anatomy|anatomical|model|3d|organ|realistic|of the body|diagram|network|illustration|cross section)\b/g, ' ').replace(/\s+/g, ' ').trim();
   const single = base.replace(/\b(\w{3,}?)s\b/g, (w, stem: string) => (/(ss|us|is)$/.test(w) ? w : stem));
   return [...new Set([en, base, single].filter(Boolean))];
 }
@@ -116,6 +116,7 @@ export const VERIFY_PROMPT = (e: Entity3d, n: number) =>
   `Ves ${n} objetos 3D (numerados de izquierda a derecha, estilo de colores planos y pocos polígonos). ¿Cuál se ` +
   `reconoce claramente como "${e.es}" (${e.en}) para mostrarlo en un video educativo? Debe ser ESE objeto, completo, ` +
   'reconocible y sin nada más (no una escena, no un personaje si se pide un objeto, no otra cosa parecida). ' +
+  'Un estudiante debe reconocerlo sin explicación: una pieza suelta o un fragmento que no se entiende solo no sirve. ' +
   `Responde SOLO JSON: {"pick": 1..${n} o 0 si ninguno sirve, "reason": "una frase"}`;
 
 /** Página de una sola miniatura: el modelo de frente en 3/4, fondo claro. */

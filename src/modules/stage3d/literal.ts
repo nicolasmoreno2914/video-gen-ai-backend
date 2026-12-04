@@ -93,6 +93,13 @@ export function cleanEntities(raw: unknown): string[] {
 }
 
 /** Entidades con su búsqueda en inglés: {es, en, anatomy} (o solo un texto, que vale para los dos). */
+/** Partes de un órgano que solas no se reconocen → el órgano completo (con sus partes nombradas en BodyParts3D). */
+const WHOLE_ORGAN = [
+  { es: 'corazón', en: 'heart', parts: /\b(valvul|ventricul|auricul|coronari|nodulo sinusal|miocardi|tabique|cavidad)/, partsEn: /\b(valve|ventric|atri(um|a|al)\b|coronary|myocard|septum|sinoatrial|chamber)/ },
+  { es: 'pulmones', en: 'lung', parts: /\b(alveol|bronqui|lobulo pulmonar|pleura)/, partsEn: /\b(alveol|bronch|lobe of (the )?lung|pleura)/ },
+  { es: 'riñón', en: 'kidney', parts: /\b(nefron|corteza renal|pelvis renal|medula renal)/, partsEn: /\b(nephron|renal (cortex|pelvis|medulla))/ },
+];
+
 export function cleanEntities3d(raw: unknown): Array<{ es: string; en: string; anatomy: boolean }> {
   if (!Array.isArray(raw)) return [];
   const out: Array<{ es: string; en: string; anatomy: boolean }> = [];
@@ -100,7 +107,12 @@ export function cleanEntities3d(raw: unknown): Array<{ es: string; en: string; a
     const o = (e && typeof e === 'object' ? e : { es: e, en: e }) as Record<string, unknown>;
     const es = typeof o.es === 'string' ? o.es.trim().slice(0, 60) : '';
     const en = typeof o.en === 'string' ? o.en.trim().slice(0, 100) : es;
-    if (es && en && !out.some((x) => norm(x.es) === norm(es))) out.push({ es, en, anatomy: o.anatomy === true });
+    if (!es || !en) continue;
+    // Una parte suelta de un órgano (una válvula, un ventrículo) no se reconoce: se pide el órgano completo y la
+    // escena resalta la parte con focus_part
+    const organ = o.anatomy === true ? WHOLE_ORGAN.find((w) => w.parts.test(norm(es)) || w.partsEn.test(en.toLowerCase())) : undefined;
+    const item = organ ? { es: organ.es, en: organ.en, anatomy: true } : { es, en, anatomy: o.anatomy === true };
+    if (!out.some((x) => norm(x.es) === norm(item.es))) out.push(item);
   }
   return out.slice(0, 4);
 }

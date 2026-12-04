@@ -740,6 +740,30 @@ ${numberedParagraphs(job.content_txt)}`;
     }
   }
 
+  /**
+   * Videos stage3d: las escenas que el 3D no alcanza a mostrar (quedaron "simple" o classic) se ofrecen al director de
+   * animación 2D (carros, glorietas, flujos…). Devuelve las escenas que quedaron animadas (modificadas en memoria).
+   */
+  async animateStage3dFallbacks(job: VideoJob, scenes: GeneratedScene[]): Promise<GeneratedScene[]> {
+    const video = this.configService.get<AppConfig['video']>('video');
+    if (!(job.motion_scenes ?? video?.motionScenes) || job.dry_run || !scenes.length) return [];
+    const before = new Map(scenes.map((s) => [s.scene_order, s.layout_type]));
+    try {
+      await directMotionScenes({ scenes } as unknown as GeneratedScript, {
+        jobId: job.id,
+        maxScenes: video?.motionMaxScenes ?? 4,
+        classifierModel: CLASSIFIER_MODEL,
+        logger: this.logger,
+        call: (messages, operation, model) => this.jsonCall(job, messages, operation, model),
+        vision: (jpeg, prompt) => this.visionCall(job, jpeg, prompt),
+      });
+    } catch (err: unknown) {
+      this.logger.warn(`[AiService] [${job.id}] Animación de respaldo omitida: ${err instanceof Error ? err.message : String(err)}`);
+      return [];
+    }
+    return scenes.filter((s) => s.layout_type === 'motion_scene' && before.get(s.scene_order) !== 'motion_scene');
+  }
+
   /** Revisión de una imagen con el modelo de visión (JSON), con registro de costo. */
   private async visionCall(job: VideoJob, jpegBase64: string, prompt: string): Promise<Record<string, unknown>> {
     const model = this.configService.get<AppConfig['openai']>('openai')?.visionModel ?? CLASSIFIER_MODEL;

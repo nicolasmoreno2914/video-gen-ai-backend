@@ -47,3 +47,17 @@ test('entidades limpias y preguntas para la revisión visual', () => {
   assert.match(q, /una máquina para explicar un órgano/);
   assert.equal(entityQuestions([]), '');
 });
+
+test('partes sueltas de un órgano se piden como el órgano completo', () => {
+  const { cleanEntities3d } = require('./literal');
+  assert.deepEqual(cleanEntities3d([
+    { es: 'válvula cardíaca', en: 'heart valve model', anatomy: true },
+    { es: 'ventrículo izquierdo', en: 'left ventricle', anatomy: true },
+    { es: 'alvéolos', en: 'lung alveoli', anatomy: true },
+    { es: 'válvula de paso', en: 'water valve', anatomy: false },
+  ]), [
+    { es: 'corazón', en: 'heart', anatomy: true },
+    { es: 'pulmones', en: 'lung', anatomy: true },
+    { es: 'válvula de paso', en: 'water valve', anatomy: false },
+  ]);
+});
