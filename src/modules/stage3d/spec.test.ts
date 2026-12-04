@@ -206,3 +206,10 @@ test('acciones de biblioteca: dentro de "stage" se aceptan; sin partes o sin mod
   assert.deepEqual(noParts.beats[0].actions.map((a) => a.do), ['highlight', 'highlight']);
   assert.throws(() => resolveStage3dSpec(raw([{ do: 'focus_part', target: 'tens', part: 'pump', text: 'Bomba' }]), narr, { models: new Set(['bp']), modelParts: { bp: ['cuff'] } }), /no existe/);
 });
+
+test('acción del escenario escrita directo en "do" se acepta como stage', () => {
+  const s = valid();
+  s.beats[2].actions = [{ do: 'write', text: 'Entre dedos y uñas' }];
+  const out = resolveStage3dSpec(s, NARRATION);
+  assert.deepEqual(out.beats[2].actions[0], { do: 'stage', name: 'write', args: { text: 'Entre dedos y uñas' } });
+});

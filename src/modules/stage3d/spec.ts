@@ -240,11 +240,16 @@ function parseStageArgs(name: string, rawArgs: unknown, kinds: Readonly<Record<s
   return out;
 }
 
+const ACTION_KINDS = ['show', 'hide', 'highlight', 'point', 'walk', 'gesture', 'wear', 'stamp', 'count', 'mark', 'shot', 'stage', 'focus_part', 'explode', 'cut', 'stream'] as const;
 const MODEL_ACTIONS = ['focus_part', 'explode', 'cut', 'stream'] as const;
 
 function parseAction(raw: Record<string, unknown>, where: string, stage: StageDef, pattern: PatternDef): Stage3dAction {
-  const kinds = ['show', 'hide', 'highlight', 'point', 'walk', 'gesture', 'wear', 'stamp', 'count', 'mark', 'shot', 'stage', 'focus_part', 'explode', 'cut', 'stream'] as const;
-  const d = pick(raw.do, kinds, `${where}: do`);
+  // El modelo a veces escribe una acción del escenario directo en "do" ({"do":"grow",…}): se acepta como stage
+  if (typeof raw.do === 'string' && stage.actions[raw.do] && !(ACTION_KINDS as readonly string[]).includes(raw.do)) {
+    const { do: name, args, ...rest } = raw;
+    return parseAction({ do: 'stage', name, args: args ?? rest }, where, stage, pattern);
+  }
+  const d = pick(raw.do, ACTION_KINDS, `${where}: do`);
   switch (d) {
     case 'show':
     case 'hide':

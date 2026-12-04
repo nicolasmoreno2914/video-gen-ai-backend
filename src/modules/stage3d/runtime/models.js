@@ -132,7 +132,11 @@
       var p = window.__anim.project(wp.x, wp.y, wp.z);
       e.style.visibility = 'visible';
       e.style.opacity = String(fq);
-      e.style.transform = 'translate(' + Math.round(p.x + 40) + 'px,' + Math.round(p.y - 70) + 'px)';
+      // Junto a la parte, pero siempre dentro del margen seguro y por encima de los subtítulos
+      var W = window.innerWidth, H = window.innerHeight, bw = e.offsetWidth, bh = e.offsetHeight;
+      var x = Math.min(Math.max(p.x + 40, W * 0.06), W * 0.94 - bw);
+      var y = Math.min(Math.max(p.y - 70, H * 0.06), H - (S3D.SUB_BAND || 0) - bh - 14);
+      e.style.transform = 'translate(' + Math.round(x) + 'px,' + Math.round(y) + 'px)';
     }
   }
 
