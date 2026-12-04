@@ -10,7 +10,7 @@ import { Stage3dAction, Stage3dSpec } from './spec';
 // separan los cortes de cámara y nada termina en el último medio segundo.
 
 export interface TimedAction { start: number; end: number; beat: number; action: Stage3dAction }
-export interface Stage3dShot { start: number; name: string }
+export interface Stage3dShot { start: number; name: string; /** Beat cuya acción shot lo pidió (la apertura no tiene). */ beat?: number }
 export interface Stage3dTimeline {
   duration: number;
   actions: TimedAction[];
@@ -131,7 +131,7 @@ export function buildTimeline(spec: Stage3dSpec, words: WordTiming[] | null, dur
     if (start >= nextBeat || start + ACTION_SECONDS.shot > limit) continue;
     const moved = { ...ta, start, end: start + ACTION_SECONDS.shot };
     kept.push(moved);
-    shots.push({ start, name: ta.action.name });
+    shots.push({ start, name: ta.action.name, beat: ta.beat });
   }
 
   kept.sort((a, b) => a.start - b.start || a.beat - b.beat);

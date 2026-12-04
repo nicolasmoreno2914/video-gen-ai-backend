@@ -187,3 +187,37 @@ test('render: dibuja en Modal con los tiempos reales, guarda el clip y su costo;
   }
   delete process.env.STORAGE_BASE_PATH;
 });
+
+test('tarjeta sin texto cuya imagen no existe: se quita con sus acciones', async () => {
+  const { dropBlankCards } = await import('./stage3d.service');
+  const { resolveStage3dSpec } = await import('./spec');
+  const spec = resolveStage3dSpec({
+    stage: 'classroom', pattern: 'steps',
+    pieces: [
+      { id: 'foto', kind: 'card', spot: 'board', image: 'scene_image' },
+      { id: 'uno', kind: 'card', spot: 'board_left', text: 'Casco' },
+    ],
+    beats: [
+      { cue: 'Mira la imagen', actions: [{ do: 'show', target: 'foto' }, { do: 'highlight', target: 'foto' }] },
+      { cue: 'usa siempre casco', actions: [{ do: 'show', target: 'uno' }] },
+      { cue: 'protegerte de golpes', actions: [{ do: 'highlight', target: 'uno' }] },
+    ],
+  }, 'Mira la imagen del campo y usa siempre casco en la obra para protegerte de golpes.');
+  const out = dropBlankCards(spec, {});
+  assert.deepEqual(out.pieces.map((p) => p.id), ['uno']);
+  assert.equal(out.beats[0].actions.length, 0);
+  assert.equal(dropBlankCards(spec, { scene_image: 'data:x' }), spec);
+});
+
+test('guiones por sílaba en español para palabras largas', () => {
+  global.window = { S3D: { math: {} } } as never;
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const src = fs.readFileSync(path.join(__dirname, 'runtime', 'overlay.js'), 'utf8');
+  new Function(src.split('S3D.hyphenate = hyphenate;')[0].replace(/^[\s\S]*?var PX/, 'var S3D = window.S3D; var PX') + 'S3D.hyphenate = hyphenate;')();
+  const h = (w: string) => (global as any).window.S3D.hyphenate(w).replace(/­/g, '-');
+  assert.equal(h('retroalimentación'), 're-tro-a-li-men-ta-ción');
+  assert.equal(h('almacenamiento'), 'al-ma-ce-na-mien-to');
+  assert.equal(h('extraordinario'), 'ex-tra-or-di-na-rio');
+  assert.equal(h('Tecnología y casa'), 'Tec-no-lo-gía y casa');
+  assert.equal(h('corto'), 'corto');
+});

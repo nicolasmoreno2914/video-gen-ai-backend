@@ -64,6 +64,8 @@ READY_JS = ("window.__anim ? Promise.resolve(window.__anim.ready).then(() => doc
 RENDERER_JS = """() => { const r = window.__anim.ctx.renderer.getContext();
   const e = r.getExtension('WEBGL_debug_renderer_info');
   return e ? r.getParameter(e.UNMASKED_RENDERER_WEBGL) : r.getParameter(r.RENDERER); }"""
+SEEK_JS = """(t) => { window.__anim.seek(t); window.__anim.ctx.renderer.getContext().finish();
+  return new Promise((r) => requestAnimationFrame(() => r())); }"""
 # Recorte exacto: sin él, CDP captura la ventana (1920×993 en Chrome sin pantalla)
 CLIP = {"x": 0, "y": 0, "width": 1920, "height": 1080, "scale": 1}
 X264 = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
@@ -85,7 +87,10 @@ async def _render_chunk(browser, html, fps, first, last, out_path, quality):
     broken = None
     try:
         for i in range(first, last):
-            await page.evaluate("(t) => window.__anim.seek(t)", i / fps)
+            # seek dibuja; finish() espera a que la GPU termine y el rAF a que el compositor tenga ese
+            # cuadro. Sin esto, algunas capturas salían a medio dibujar (destellos de un cuadro: solo
+            # el cielo, sin terreno)
+            await page.evaluate(SEEK_JS, i / fps)
             shot = await cdp.send("Page.captureScreenshot",
                                   {"format": "jpeg", "quality": quality, "optimizeForSpeed": True, "clip": CLIP})
             ff.stdin.write(base64.b64decode(shot["data"]))
@@ -124,13 +129,23 @@ async def _render(html, duration, fps, workers, quality):
             t_launch = time.time() - t0
             bounds = [round(k * frames / workers) for k in range(workers + 1)]
             parts = [os.path.join(tmp, f"part{k}.mp4") for k in range(workers)]
-            t1 = time.time()
-            await asyncio.gather(*[
-                _render_chunk(browser, html, fps, bounds[k], bounds[k + 1], parts[k], quality)
-                for k in range(workers)
-            ])
-            t_frames = time.time() - t1
             await browser.close()
+            # Un navegador por tramo: las pestañas de un mismo navegador comparten el proceso de GPU y,
+            # en paralelo, algunas capturas salían a medio dibujar (destellos de un cuadro). Medido en
+            # una escena de mundo: 16 destellos con 4 pestañas, 0 con 4 navegadores.
+            t1 = time.time()
+            browsers = await asyncio.gather(*[
+                p.chromium.launch(executable_path="/usr/bin/google-chrome", headless=True, args=CHROME_ARGS)
+                for _ in range(workers)
+            ])
+            try:
+                await asyncio.gather(*[
+                    _render_chunk(browsers[k], html, fps, bounds[k], bounds[k + 1], parts[k], quality)
+                    for k in range(workers)
+                ])
+            finally:
+                await asyncio.gather(*[b.close() for b in browsers], return_exceptions=True)
+            t_frames = time.time() - t1
         out = os.path.join(tmp, "scene.mp4")
         if workers == 1:
             shutil.move(parts[0], out)

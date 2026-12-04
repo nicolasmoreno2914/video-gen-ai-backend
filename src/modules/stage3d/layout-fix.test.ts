@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import * as assert from 'node:assert/strict';
 import { autoFixLayout, candidateSpots } from './layout-fix';
-import type { Stage3dChecker } from './preview';
+import { Stage3dChecker, Stage3dPreview } from './preview';
+import { OFFICE_END, OFFICE_END_SPEC } from './test-fixtures';
 import { resolveStage3dSpec, Stage3dSpec } from './spec';
 
 const NARR = 'Mira el escritorio y la silla de la oficina con mucho cuidado antes de sentarte a trabajar hoy.';
@@ -42,4 +43,17 @@ test('sin lugar libre: la anterior se oculta cuando aparece la otra', async () =
   const r = await autoFixLayout(spec, NARR, checker());
   assert.deepEqual(r.issues, []);
   assert.deepEqual(r.spec.beats[1].actions[0], { do: 'hide', target: 'a' });
+});
+
+test('toma sin piezas: el acomodador quita ese corte de cámara y la escena queda limpia', async () => {
+  const checker = new Stage3dPreview();
+  try {
+    const spec = resolveStage3dSpec(OFFICE_END_SPEC, OFFICE_END);
+    const r = await autoFixLayout(spec, OFFICE_END, checker);
+    assert.deepEqual(r.issues, []);
+    assert.ok(r.moves.some((m) => m.includes('sin la toma "close"')));
+    assert.ok(!r.spec.beats[3].actions.some((a) => a.do === 'shot'));
+  } finally {
+    await checker.close();
+  }
 });

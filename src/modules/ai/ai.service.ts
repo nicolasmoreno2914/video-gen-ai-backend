@@ -723,7 +723,8 @@ ${numberedParagraphs(job.content_txt)}`;
 
   private async buildMotionScenes(job: VideoJob, script: GeneratedScript): Promise<void> {
     const video = this.configService.get<AppConfig['video']>('video');
-    if (!(job.motion_scenes ?? video?.motionScenes) || job.dry_run) return;
+    // En videos stage3d el director 3D decide cada escena: la animación 2D se pagaría y se descartaría
+    if (!(job.motion_scenes ?? video?.motionScenes) || job.dry_run || job.video_format === 'stage3d') return;
     try {
       const animated = await directMotionScenes(script, {
         jobId: job.id,

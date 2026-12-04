@@ -15,6 +15,42 @@
   var PX = 220;
   var SAFE = 0.05;
 
+  // Guiones suaves (U+00AD) entre sílabas de las palabras largas en español: el navegador parte la
+  // palabra por ahí, con guion, solo si no cabe en la línea ("retroali-mentación", nunca "retroalime-ntación").
+  // Reglas de silabeo: V-CV; VC-CV, salvo grupos que no se separan (pr, bl, ch, ll, rr…); VCC-CV.
+  var VOW = 'aeiouáéíóúüAEIOUÁÉÍÓÚÜ';
+  var STRONG = 'aeoáéíóúAEOÁÉÍÓÚ';
+  var KEEP = /^(?:[bcdfgkpt][rl]|ch|ll|rr|qu)$/i;
+  function syllableBreaks(w) {
+    var isV = function (c) { return VOW.indexOf(c) >= 0; };
+    var cuts = [];
+    var i = 0;
+    while (i < w.length && !isV(w[i])) i++;
+    while (i < w.length) {
+      // núcleo vocálico; dos vocales fuertes seguidas (hiato: "ro-a", "le-o") van en sílabas distintas
+      while (i < w.length && isV(w[i])) {
+        if (i + 1 < w.length && STRONG.indexOf(w[i]) >= 0 && STRONG.indexOf(w[i + 1]) >= 0 && i > 0 && w.length - i > 2) cuts.push(i + 1);
+        i++;
+      }
+      var j = i;
+      while (j < w.length && !isV(w[j])) j++;          // consonantes hasta la próxima vocal
+      if (j >= w.length) break;                        // consonantes finales: misma sílaba
+      var n = j - i;
+      var cut = n <= 1 ? i : n === 2 ? (KEEP.test(w.substr(i, 2)) ? i : i + 1) : (KEEP.test(w.substr(j - 2, 2)) ? j - 2 : j - 1);
+      if (cut > 1 && w.length - cut > 1) cuts.push(cut); // sin dejar una letra sola
+      i = j;
+    }
+    return cuts;
+  }
+  function hyphenate(text) {
+    return String(text).replace(/[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]{10,}/g, function (w) {
+      var out = '', prev = 0;
+      syllableBreaks(w).forEach(function (c) { out += w.slice(prev, c) + '\u00AD'; prev = c; });
+      return out + w.slice(prev);
+    });
+  }
+  S3D.hyphenate = hyphenate;
+
   // Homografía: rectángulo (0,0)-(w,h) → 4 puntos de pantalla (sup-izq, sup-der, inf-der, inf-izq)
   function solve(A, b) {
     var n = b.length;
@@ -99,7 +135,7 @@
           if (p.text) el('div', 'ov-caption', inner).textContent = p.text;
         } else if (p.text) {
           txt = el('div', 'ov-text', inner);
-          txt.textContent = p.text;
+          txt.textContent = hyphenate(p.text);
         }
         var line = null;
         if (!surface) {

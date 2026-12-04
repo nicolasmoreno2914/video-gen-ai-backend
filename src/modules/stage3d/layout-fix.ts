@@ -62,6 +62,17 @@ function hideEarlier(spec: Stage3dSpec, issue: Stage3dIssue): { raw: Stage3dSpec
   return { raw: { ...spec, beats }, move: `"${early}" se oculta cuando aparece "${late}"` };
 }
 
+/** Toma que no muestra ninguna pieza: se quita la acción shot de ese beat (sigue la toma anterior). */
+export function dropEmptyShot(spec: Stage3dSpec, issue: Stage3dIssue): { raw: Stage3dSpec; move: string } | null {
+  const m = /la toma "([^"]+)" \(beat (\d+)\) no muestra/.exec(issue.detail);
+  if (!m) return null;
+  const at = Number(m[2]) - 1;
+  const beat = spec.beats[at];
+  if (!beat || !beat.actions.some((a) => a.do === 'shot')) return null;
+  const beats = spec.beats.map((b, i) => (i === at ? { ...b, actions: b.actions.filter((a) => a.do !== 'shot') } : b));
+  return { raw: { ...spec, beats }, move: `beat ${at + 1}: sin la toma "${m[1]}" (no mostraba ninguna pieza)` };
+}
+
 export interface LayoutFixResult {
   spec: Stage3dSpec;
   issues: Stage3dIssue[];
@@ -79,6 +90,18 @@ export async function autoFixLayout(spec: Stage3dSpec, narration: string, checke
   const moves: string[] = [];
   const tried = new Map<string, Set<string>>();
   for (let n = 1; n < maxChecks && issues.length; n++) {
+    const empty = issues.map((i) => dropEmptyShot(current, i)).find((x) => x);
+    if (empty) {
+      try {
+        current = resolveStage3dSpec(empty.raw, narration);
+      } catch {
+        break;
+      }
+      moves.push(empty.move);
+      ({ issues } = await checker.check(current, narration));
+      if (issues.length < best.issues.length) best = { spec: current, issues, moves: [...moves] };
+      continue;
+    }
     const id = issues.map(culprit).find((x): x is string => !!x && FLOAT_KINDS.has(current.pieces.find((p) => p.id === x)?.kind ?? ''));
     if (!id) break;
     const piece = current.pieces.find((p) => p.id === id)!;

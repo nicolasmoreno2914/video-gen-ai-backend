@@ -14,6 +14,7 @@ import { buildTimeline, Stage3dTimeline } from './timing';
 import { buildStage3dTemplate, resolveImages, Stage3dBrand } from './template';
 import { launchStage3dBrowser, openStage3dPage } from './browser';
 import { checkStage3dLayout } from './layout-check';
+import { dropEmptyShot } from './layout-fix';
 import { renderStage3dScene, Stage3dModalConfig, stage3dModalConfigFromEnv, Stage3dRenderOutcome, Stage3dRenderRequest } from './modal-client';
 
 // Videos stage3d (fase 4, docs/video3d/FASE4.md):
@@ -23,6 +24,18 @@ import { renderStage3dScene, Stage3dModalConfig, stage3dModalConfigFromEnv, Stag
 //    3D se revisa con los tiempos reales de la voz y se dibuja en Modal; el clip queda en
 //    video_scenes.stage3d_clip_url. Cualquier fallo deja la escena con su slide: nunca hace fallar
 //    el video.
+
+/** Quita las tarjetas sin texto cuya imagen no está disponible, con las acciones que las nombran. */
+export function dropBlankCards(spec: Stage3dSpec, images: Record<string, string>): Stage3dSpec {
+  const blank = new Set(spec.pieces.filter((p) => p.kind === 'card' && !p.text?.trim() && p.image && !images[p.image]).map((p) => p.id));
+  if (!blank.size) return spec;
+  const names = (a: Record<string, unknown>) => ['target', 'to', 'from'].some((k) => typeof a[k] === 'string' && blank.has(a[k] as string));
+  return {
+    ...spec,
+    pieces: spec.pieces.filter((p) => !blank.has(p.id)),
+    beats: spec.beats.map((b) => ({ ...b, actions: b.actions.filter((a) => !names(a as unknown as Record<string, unknown>)) })),
+  };
+}
 
 /** Lo que se guarda en video_scenes.stage3d. */
 export type SavedStage3d = Omit<Stage3dOutcome, 'scene_order'>;
@@ -207,16 +220,25 @@ export class Stage3dService {
     // Reanudación: el clip ya dibujado se reutiliza
     if (scene.stage3d_clip_url === outFile && fs.existsSync(outFile)) return true;
     const saved = scene.stage3d as SavedStage3d;
-    const spec = saved.spec as Stage3dSpec;
     const speech = scene.duration_seconds ?? 0;
     if (!(speech > 0)) throw new Error('la escena no tiene duración de voz');
-    // Tiempos reales de la voz: los beats caen cuando se dicen sus frases
-    const timeline = buildTimeline(spec, scene.word_timings ?? null, speech);
-    const html = buildStage3dTemplate(spec, timeline, {
-      brand: this.brand(job),
-      images: resolveImages(spec, this.sceneImage(scene.image_url)),
-    });
-    const issues = await checker.issues(html, timeline);
+    const images = resolveImages(saved.spec as Stage3dSpec, this.sceneImage(scene.image_url));
+    // Una tarjeta que solo mostraba una imagen que no existe (p. ej. la imagen de la escena no se
+    // generó) se quita: si no, queda una tarjeta en blanco
+    let spec = dropBlankCards(saved.spec as Stage3dSpec, images);
+    // Tiempos reales de la voz: los beats caen cuando se dicen sus frases. Si una toma no muestra
+    // ninguna pieza con esos tiempos, se quita y se revisa de nuevo
+    let timeline = buildTimeline(spec, scene.word_timings ?? null, speech);
+    let html = buildStage3dTemplate(spec, timeline, { brand: this.brand(job), images });
+    let issues = await checker.issues(html, timeline);
+    for (let n = 0; n < 3 && issues.length; n++) {
+      const fix = issues.map((i) => dropEmptyShot(spec, { t: 0, kind: 'offscreen', detail: i })).find((x) => x);
+      if (!fix) break;
+      spec = fix.raw;
+      timeline = buildTimeline(spec, scene.word_timings ?? null, speech);
+      html = buildStage3dTemplate(spec, timeline, { brand: this.brand(job), images });
+      issues = await checker.issues(html, timeline);
+    }
     if (issues.length) throw new Error(`con los tiempos reales de la voz: ${issues.slice(0, 2).join('; ')}`);
 
     const r = await this.deps.renderClip(cfg, { html, duration: speech + CLIP_TAIL_SECONDS }, outFile);
@@ -227,7 +249,8 @@ export class Stage3dService {
       institutionId: job.institution_id ?? null,
       provider: 'modal_gpu',
       operation: 'stage3d_render',
-      inputUnits: r.billedSeconds,
+      // La columna es entera: segundos facturados redondeados (el costo usa los exactos)
+      inputUnits: Math.round(r.billedSeconds),
       estimatedCost: r.cost.cost,
       unitType: 'seconds',
       metadata: {
@@ -236,6 +259,7 @@ export class Stage3dService {
         stage: saved.stage,
         cpu_cores: STAGE3D_RENDER_RESOURCES.cpuCores,
         memory_gib: STAGE3D_RENDER_RESOURCES.memoryGib,
+        billed_seconds: r.billedSeconds,
         wall_seconds: r.wallSeconds,
         frames: r.metrics?.frames ?? null,
         pricing: r.cost.pricing,

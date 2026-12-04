@@ -6,6 +6,7 @@ import { checkStage3dLayout, checkTimes, Stage3dIssue } from './layout-check';
 import { resolveStage3dSpec } from './spec';
 import { buildStage3dTemplate } from './template';
 import { buildTimeline } from './timing';
+import { OFFICE_END, OFFICE_END_SPEC } from './test-fixtures';
 
 const BRAND = { primaryColor: '#1E3A8A', secondaryColor: '#0EA5E9', institutionName: 'x' };
 let browser: Browser;
@@ -153,4 +154,24 @@ test('sin dibujar WebGL la revisión da exactamente lo mismo (5 escenas de refer
     }
   }
   assert.ok(withIssues >= 1, 'la escena con problemas debe tener problemas (si no, la prueba no compara nada)');
+});
+
+// Casos reales del primer video stage3d (pozo petrolero, 2026-12-04)
+
+test('acercamiento que no muestra ninguna pieza (pantalla vacía de la oficina) → offscreen con su beat', async () => {
+  const issues = await check(OFFICE_END_SPEC, OFFICE_END, 17);
+  assert.match(kinds(issues), /la toma "close" \(beat 4\) no muestra ninguna pieza/);
+});
+
+test('letrero pegado a la hoja que el acercamiento corta por arriba → offscreen', async () => {
+  const issues = await check({
+    stage: 'spreadsheet', pattern: 'steps',
+    pieces: [{ id: 'titulo', kind: 'label', spot: 'sheet', text: 'Campo maduro' }],
+    beats: [
+      { cue: 'Un balancín típico', actions: [{ do: 'show', target: 'titulo' }] },
+      { cue: 'doce golpes por minuto', actions: [{ do: 'stage', name: 'fill', args: { rows: [['Mín. golpes', 6], ['Máx. golpes', 12], ['Barriles/día', 100], ['Litros/barril', 159]] } }, { do: 'shot', name: 'focus' }] },
+      { cue: 'Un barril equivale a', actions: [{ do: 'stage', name: 'select_cell', args: { cell: 'B5' } }] },
+    ],
+  }, 'Un balancín típico da entre seis y doce golpes por minuto, unos cien barriles por día. Un barril equivale a ciento cincuenta y nueve litros.', 16);
+  assert.match(kinds(issues), /"titulo" queda cortada por el borde del cuadro/);
 });

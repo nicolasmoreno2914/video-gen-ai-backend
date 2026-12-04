@@ -4,8 +4,9 @@ import { Stage3dTimeline } from './timing';
 // Revisión de distribución de una escena 3D ya cargada en el navegador (criterios C1 y C2).
 //
 // Se revisa al terminar cada beat, a mitad de cada toma y casi al final:
-//  - offscreen: texto flotante o sello fuera del margen seguro o sobre la franja de subtítulos; en la
-//    toma `wide`, un actor u objeto con menos de la mitad dentro del cuadro.
+//  - offscreen: texto flotante o sello fuera del margen seguro o sobre la franja de subtítulos; tarjeta
+//    pegada al 3D cortada por el borde (toma asentada); en la toma `wide`, un actor u objeto con menos
+//    de la mitad dentro del cuadro.
 //  - overlap: texto flotante o sello encima de otra pieza (más del 8 % del área de la menor).
 //  - clipped: texto cortado dentro de su caja.
 //  - too_small: letra de menos de 28 px de alto en pantalla (solo piezas visibles en ≥ 50 %).
@@ -111,6 +112,42 @@ const IN_PAGE = `(${String.raw`(cfg) => {
     }
   });
 
+  // Toma asentada: una tarjeta o letrero pegado al 3D no puede quedar cortado por el borde del cuadro
+  // (fuera del todo sí: la toma muestra otra parte del escenario)
+  if (cfg.settled) {
+    document.querySelectorAll('.ov-surface').forEach((el) => {
+      if (!shown(el)) return;
+      const r = el.getBoundingClientRect();
+      const seen = inter(r, frame) / Math.max(1, area(r));
+      if (seen > 0.15 && seen < 0.95) issues.push({ kind: 'offscreen', detail: 'la pieza ' + name(el) + ' queda cortada por el borde del cuadro' });
+    });
+  }
+
+  // Toma asentada que no muestra ninguna pieza (p. ej. un acercamiento a una pantalla vacía). En el
+  // mundo no aplica: la toma puede mostrar un proceso del terreno, que no es una pieza.
+  const an0 = window.__anim;
+  if (cfg.settled && cfg.shot && an0.ctx.cfg.spec.stage !== 'world') {
+    const THREE = window.THREE, ctx = an0.ctx;
+    const inFrame = (o) => {
+      const box = new THREE.Box3().setFromObject(o);
+      if (box.isEmpty()) return false;
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) for (const z of [box.min.z, box.max.z]) {
+        const p = an0.project(x, y, z);
+        x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y);
+      }
+      const r = { left: x0, top: y0, right: x1, bottom: y1 };
+      return inter(r, frame) >= 0.4 * area(r);
+    };
+    const html = [...document.querySelectorAll('.ov-item')].filter(shown).some((el) => {
+      const r = el.getBoundingClientRect();
+      return inter(r, frame) >= 0.5 * area(r);
+    });
+    const actors = Object.keys(ctx.actorsById || {}).some((id) => inFrame(ctx.actorsById[id].root));
+    const props = ctx.scene.children.some((o) => o.userData && o.userData.pieceId && o.visible && inFrame(o));
+    if (!html && !actors && !props) issues.push({ kind: 'offscreen', detail: 'la toma "' + cfg.shot.name + '"' + (cfg.shot.beat != null ? ' (beat ' + (cfg.shot.beat + 1) + ')' : '') + ' no muestra ninguna pieza de la escena' });
+  }
+
   // Toma wide asentada: actores y objetos al menos a la mitad dentro del cuadro
   if (cfg.wide) {
     const an = window.__anim, THREE = window.THREE, ctx = an.ctx;
@@ -144,9 +181,10 @@ export async function checkStage3dLayout(page: Page, timeline: Stage3dTimeline, 
     // Toma vigente en t y si ya terminó su transición
     let shot = timeline.shots[0];
     for (const s of timeline.shots) if (s.start <= t) shot = s;
-    const wide = shot.name === 'wide' && (shot.start === 0 || t >= shot.start + 1.8);
+    const settled = shot.start === 0 || t >= shot.start + 1.8;
+    const wide = shot.name === 'wide' && settled;
     await page.evaluate((x: number, d: boolean) => (window as any).__anim.seek(x, { draw: d }), t, draw);
-    const found = (await page.evaluate(`${IN_PAGE}(${JSON.stringify({ safe: SAFE, subBand: SUB_BAND, overlap: OVERLAP, minPx: MIN_TEXT_PX, wide })})`)) as Array<{ kind: Stage3dIssueKind; detail: string }>;
+    const found = (await page.evaluate(`${IN_PAGE}(${JSON.stringify({ safe: SAFE, subBand: SUB_BAND, overlap: OVERLAP, minPx: MIN_TEXT_PX, wide, settled, shot })})`)) as Array<{ kind: Stage3dIssueKind; detail: string }>;
     for (const f of found) {
       // El mismo problema en varios instantes se informa una vez (en el primero)
       const key = `${f.kind}|${f.detail.replace(/\(\d+ %\)|\d+ px/g, '')}`;

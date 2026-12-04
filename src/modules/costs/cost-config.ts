@@ -275,7 +275,7 @@ export function repriceUsageLog(log: RepriceableLog): PriceResult | null {
       });
     case 'modal_gpu':
       return priceModalGpu(
-        log.input_units ?? 0,
+        num(meta.billed_seconds) || (log.input_units ?? 0),
         num(meta.cpu_cores) || STAGE3D_RENDER_RESOURCES.cpuCores,
         num(meta.memory_gib) || STAGE3D_RENDER_RESOURCES.memoryGib,
       );
