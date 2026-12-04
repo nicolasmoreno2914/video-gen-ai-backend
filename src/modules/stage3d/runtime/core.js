@@ -187,7 +187,7 @@
       } else if (p.kind === 'prop' && (stage.makeProp || String(p.prop).indexOf('m:') === 0)) {
         var key = String(p.prop).indexOf('m:') === 0 ? p.prop.slice(2) : null;
         var obj = key
-          ? ((cfg.models && cfg.models[key] && S3D.models) ? S3D.models.build(ctx, cfg.models[key], { world: cfg.spec.stage === 'world', size: p.size, accent: cfg.brand && cfg.brand.secondaryColor }) : null)
+          ? ((cfg.models && cfg.models[key] && S3D.models) ? S3D.models.build(ctx, cfg.models[key], Object.assign({ world: cfg.spec.stage === 'world', size: p.size, accent: cfg.brand && cfg.brand.secondaryColor, scale: spot.modelScale }, stage.modelOpts || {})) : null)
           : stage.makeProp(p.prop, spot);
         if (obj && key) obj.userData.model = true;
         if (obj) {

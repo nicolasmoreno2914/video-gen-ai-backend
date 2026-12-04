@@ -550,6 +550,9 @@ export function resolveStage3dSpec(raw: unknown, narration: string, ctx: Resolve
     if (first?.do === 'show') p.visible = false;
   }
   checkReferences(beats, pieces, stage, ctx);
+  if (stageId === 'studio' && !pieces.some((p) => p.kind === 'prop' && p.spot === 'center' && isModelProp(p.prop))) {
+    throw new Stage3dSpecError('el estudio necesita un objeto de biblioteca (prop "m:…") en center: es lo que se exhibe');
+  }
   const world = stageId === 'world' ? parseWorld(r.world) : undefined;
   if (world) checkWorld(beats, pieces, world);
   checkCues(beats, narration);

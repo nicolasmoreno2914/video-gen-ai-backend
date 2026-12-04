@@ -59,7 +59,7 @@ test('la semilla es estable y se puede dar', () => {
 });
 
 test('escenario y patrón deben existir', () => {
-  rejects((s) => { s.stage = 'hospital'; }, /escenario/, /classroom, office, spreadsheet/);
+  rejects((s) => { s.stage = 'hospital'; }, /escenario/, /classroom, studio, office, spreadsheet/);
   rejects((s) => { s.pattern = 'quiz'; }, /patrón/, /steps/);
 });
 
@@ -212,4 +212,23 @@ test('acción del escenario escrita directo en "do" se acepta como stage', () =>
   s.beats[2].actions = [{ do: 'write', text: 'Entre dedos y uñas' }];
   const out = resolveStage3dSpec(s, NARRATION);
   assert.deepEqual(out.beats[2].actions[0], { do: 'stage', name: 'write', args: { text: 'Entre dedos y uñas' } });
+});
+
+test('estudio: exige un objeto de biblioteca en center', () => {
+  const narr = 'Este es el corazón humano. Tiene cuatro cavidades y válvulas que dejan pasar la sangre en una sola dirección.';
+  const raw = (prop: string) => ({
+    stage: 'studio', pattern: 'parts',
+    pieces: [
+      { id: 'cor', kind: 'prop', spot: 'center', prop },
+      { id: 'n1', kind: 'card', spot: 'panel_left', text: 'Cuatro cavidades' },
+      { id: 'n2', kind: 'card', spot: 'panel_right', text: 'Válvulas' },
+    ],
+    beats: [
+      { cue: 'Este es el corazón', actions: [{ do: 'highlight', target: 'cor' }] },
+      { cue: 'cuatro cavidades', actions: [{ do: 'show', target: 'n1' }] },
+      { cue: 'válvulas que dejan', actions: [{ do: 'show', target: 'n2' }] },
+    ],
+  });
+  assert.equal(resolveStage3dSpec(raw('m:heart'), narr, { models: new Set(['heart']) }).stage, 'studio');
+  assert.throws(() => resolveStage3dSpec(raw('book'), narr), Stage3dSpecError);
 });

@@ -102,6 +102,12 @@ export function enforceVariety<T extends { stage: StageId; pattern: PatternId }>
     if (a.stage === c.stage && b.stage === c.stage && a.pattern === c.pattern && b.pattern === c.pattern) {
       c.pattern = ROTATE.find((p) => p !== c.pattern) ?? c.pattern;
     }
+    // Tres escenas seguidas en el mismo lugar cansan: aula ↔ estudio cuando hay un objeto que exhibir
+    const ents = (x: T) => ((x as { entities?: unknown[] }).entities ?? []).length;
+    if (a.stage === c.stage && b.stage === c.stage) {
+      if (c.stage === 'classroom' && ents(c) > 0) c.stage = 'studio';
+      else if (c.stage === 'studio') c.stage = 'classroom';
+    }
   }
   return out;
 }
@@ -186,6 +192,11 @@ export async function directStage3dScenes(scenes: Stage3dSceneInput[], opts: Sta
     if (concepts.length) {
       opts.checker.addModels?.(Object.fromEntries(concepts.map((c) => [c.key, c.mesh])));
       logger.log(`[Stage3dDirector] [${jobId}] Escena ${p.scene.scene_order}: biblioteca ${concepts.map((c) => `${c.label}=${c.key}`).join(', ')}`);
+    }
+    // El estudio exhibe un objeto de la biblioteca: sin ninguno, la escena vuelve al aula
+    if (p.stage === 'studio' && !concepts.length) {
+      logger.log(`[Stage3dDirector] [${jobId}] Escena ${p.scene.scene_order}: studio → classroom (no hay objeto de biblioteca)`);
+      p.stage = 'classroom';
     }
     const models = new Set(concepts.map((c) => c.key));
     const modelParts = Object.fromEntries(concepts.map((c) => [c.key, [...new Set(c.mesh.groups.map((g) => g.n).filter((n): n is string => !!n))]]));

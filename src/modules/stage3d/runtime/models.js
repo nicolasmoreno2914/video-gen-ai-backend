@@ -42,11 +42,12 @@
     });
     var size = mesh.size || [1, 1, 1];
     var tall = Math.max(size[1], 0.05);
-    var h = opts.world ? (HEIGHT[opts.size] || HEIGHT.medium) : (HEIGHT_INDOOR[opts.size] || HEIGHT_INDOOR.medium);
+    var table = opts.heights || (opts.world ? HEIGHT : HEIGHT_INDOOR);
+    var h = (table[opts.size] || table.medium) * (opts.scale || 1);
     // La mayor medida del modelo es 1: se escala para que su alto sea h (sin pasar de 1,6 h de ancho)
     var s = Math.min(h / tall, (1.6 * h) / Math.max(size[0], size[2], 0.05));
     body.scale.setScalar(s);
-    if (opts.world) {
+    if (opts.world || opts.pedestal === false) {
       g.add(body);
     } else {
       // Pedestal de exhibición: el objeto queda a la altura del pecho, visible sobre muebles

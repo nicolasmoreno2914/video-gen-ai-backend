@@ -176,3 +176,8 @@ test('variedad: el mismo escenario + patrón no va tres veces seguidas', () => {
   const v = enforceVariety([1, 2, 3, 4].map(() => ({ stage: 'classroom' as const, pattern: 'steps' as const })));
   assert.deepEqual(v.map((x) => x.pattern), ['steps', 'steps', 'parts', 'steps']);
 });
+
+test('variedad: tres escenas seguidas en el aula con objetos pasan por el estudio', () => {
+  const v = enforceVariety([0, 1, 2].map((i) => ({ stage: 'classroom' as const, pattern: (['steps', 'parts', 'compare'] as const)[i], entities: [{ es: 'corazón', en: 'heart' }] })));
+  assert.deepEqual(v.map((x) => x.stage), ['classroom', 'classroom', 'studio']);
+});

@@ -1,7 +1,7 @@
 // Catálogo de escenarios 3D: qué lugares con nombre (spots), objetos y acciones propias tiene cada
 // uno. La IA solo puede usar lo que está aquí; el dibujo de cada escenario vive en runtime/stage-*.js.
 
-export const STAGES = ['classroom', 'office', 'spreadsheet', 'world'] as const;
+export const STAGES = ['classroom', 'studio', 'office', 'spreadsheet', 'world'] as const;
 export type StageId = typeof STAGES[number];
 
 /** Tipo de cada argumento de una acción propia del escenario. */
@@ -71,6 +71,26 @@ export const STAGE_DEFS: Record<StageId, StageDef> = {
       erase: 'borra lo escrito con tiza: {}',
     },
     shotNotes: { focus: 'acerca la pizarra', left: 'mitad izquierda', right: 'mitad derecha', close: 'cerca del presentador' },
+  },
+  studio: {
+    id: 'studio',
+    spots: ['center', 'left', 'right', 'panel_left', 'panel_right'],
+    props: [],
+    actions: {},
+    maxPieces: 6,
+    surfaces: ['panel_left', 'panel_right'],
+    aliases: { board: 'panel_left', board_left: 'panel_left', board_right: 'panel_right', screen: 'panel_left', panel: 'panel_left', pedestal: 'center', turntable: 'center', floor: 'center', desk: 'left' },
+    use: 'Estudio de exhibición: UN objeto real de la biblioteca (órgano, aparato, máquina, planta) grande al centro, visto de ' +
+      'cerca, con sus partes resaltadas (focus_part), corte (cut) o despiece (explode). Solo con un objeto de biblioteca (prop "m:…") en center.',
+    spotNotes: {
+      center: 'el objeto protagonista, grande sobre la base giratoria (un objeto de biblioteca "m:…")',
+      left: 'a la izquierda: un segundo objeto (más chico) o el presentador',
+      right: 'a la derecha: un segundo objeto (más chico) o el presentador',
+      panel_left: 'panel flotante a la izquierda (superficie: una tarjeta)',
+      panel_right: 'panel flotante a la derecha (superficie: una tarjeta)',
+    },
+    actionNotes: {},
+    shotNotes: { focus: 'el objeto central de cerca (los paneles quedan fuera)', close: 'el objeto muy de cerca, en ángulo', left: 'panel izquierdo', right: 'panel derecho' },
   },
   office: {
     id: 'office',

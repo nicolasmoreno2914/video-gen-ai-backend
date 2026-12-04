@@ -58,14 +58,17 @@ REGLAS:
 2. "world" cuando la escena trata de un LUGAR o un PROCESO FÍSICO que se puede mostrar estando ahí: campo, cultivo,
    finca, estanque, pozo, obra, terreno, subsuelo, agua, construcción, extracción (lo que pasa bajo tierra se ve en
    corte). "spreadsheet" SOLO para Excel o una tabla de cifras. "office" para el trabajo, la atención, la seguridad
-   laboral. "classroom" para explicaciones abstractas (conceptos, normas, pasos de algo que no es un lugar).
-3. Varía: no uses el mismo escenario con el mismo patrón en tres escenas seguidas.
+   laboral. "studio" cuando la escena gira en torno a UN objeto concreto que se nombra (un órgano, un aparato, una
+   máquina, una planta): se exhibe grande y de cerca, con sus partes. "classroom" para explicaciones abstractas
+   (conceptos, normas, pasos de algo que no es un lugar ni un objeto).
+3. Varía: el video debe pasar por distintos lugares. No uses el mismo escenario en tres escenas seguidas ni el mismo
+   patrón en dos seguidas.
 4. "scene_image": true si una imagen ilustrativa de la escena ayudaría (va en una tarjeta grande); false si no.
 5. "entities": de 1 a 4 cosas CONCRETAS que la narración nombra y que se pueden mostrar como objeto 3D: {"es": como lo dice
    la narración, "en": búsqueda en inglés de ese objeto (2 a 6 palabras, concreta: "blood pressure monitor with arm cuff"),
    "anatomy": true si es una parte del cuerpo humano}. Nada que la narración no nombre; no conceptos abstractos.
 6. NUNCA elijas un escenario por metáfora: el corazón no es un pozo, la sangre no es petróleo. El cuerpo humano, la salud
-   y los conceptos van en "classroom" (o "office" si es una situación de trabajo).
+   va en "studio" (el órgano o el aparato que se nombra) o en "classroom" (conceptos), o "office" si es una situación de trabajo.
 Responde SOLO JSON: {"scenes": [{"scene_order": 2, "stage": "classroom", "pattern": "steps", "idea": "qué se ve, en una frase",
 "scene_image": true, "entities": [{"es": "tensiómetro", "en": "blood pressure monitor with arm cuff", "anatomy": false}]}, {"scene_order": 3, "classic": true, "reason": "..."}]}`;
 }
