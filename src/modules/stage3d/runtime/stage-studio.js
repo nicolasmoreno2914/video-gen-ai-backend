@@ -83,8 +83,8 @@
 
     var spots = {
       center: { kind: 'floor', pos: [0, TURNTABLE_H, 0], yaw: 0, anchorY: 1.3, propScale: 2.4, modelScale: 1 },
-      left: { kind: 'floor', pos: [-1.75, 0, 0.55], yaw: 0.5, anchorY: 1.1, propScale: 2.0, modelScale: 0.75 },
-      right: { kind: 'floor', pos: [1.75, 0, 0.55], yaw: -0.5, anchorY: 1.1, propScale: 2.0, modelScale: 0.75 },
+      left: { kind: 'floor', pos: [-2.2, 0, 0.4], yaw: 0.5, anchorY: 1.1, propScale: 2.0, modelScale: 0.75 },
+      right: { kind: 'floor', pos: [2.2, 0, 0.4], yaw: -0.5, anchorY: 1.1, propScale: 2.0, modelScale: 0.75 },
       panel_left: panel(-1),
       panel_right: panel(1),
     };

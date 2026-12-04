@@ -1,0 +1,37 @@
+[
+ {
+  "scene_order": 1,
+  "topic": "electricidad",
+  "title": "La ley de Ohm",
+  "narration": "La ley de Ohm dice que el voltaje es igual a la corriente multiplicada por la resistencia. Si una resistencia de diez ohmios está conectada a una batería de veinte voltios, por el circuito pasan dos amperios. Si la resistencia aumenta, la corriente disminuye. Con un multímetro se pueden medir las tres magnitudes.",
+  "on_screen_text": []
+ },
+ {
+  "scene_order": 2,
+  "topic": "electricidad",
+  "title": "Instalar un tomacorriente",
+  "narration": "Antes de instalar un tomacorriente se baja el breaker del circuito y se comprueba con un probador que no hay voltaje. El cable de fase, normalmente negro o rojo, va al borne de bronce; el neutro, blanco, al borne plateado; y la tierra, verde o desnuda, al borne verde. Luego se atornilla el tomacorriente a la caja.",
+  "on_screen_text": []
+ },
+ {
+  "scene_order": 3,
+  "topic": "electricidad",
+  "title": "El tablero eléctrico",
+  "narration": "El tablero eléctrico de la casa recibe la acometida y reparte la energía en circuitos. Cada circuito tiene un breaker que se dispara si pasa demasiada corriente, por ejemplo por un cortocircuito. Los circuitos de baño y cocina deben tener protección diferencial, que corta la energía si detecta una fuga a tierra.",
+  "on_screen_text": []
+ },
+ {
+  "scene_order": 4,
+  "topic": "electricidad",
+  "title": "Circuitos en serie y en paralelo",
+  "narration": "En un circuito en serie, los bombillos están uno detrás de otro: si uno se funde, todos se apagan. En un circuito en paralelo, cada bombillo tiene su propio camino hacia la fuente: si uno se funde, los demás siguen encendidos. Por eso las instalaciones de una casa se hacen en paralelo.",
+  "on_screen_text": []
+ },
+ {
+  "scene_order": 5,
+  "topic": "electricidad",
+  "title": "Seguridad eléctrica",
+  "narration": "Para trabajar con electricidad se usan guantes dieléctricos, gafas de seguridad y herramientas con mango aislado. Nunca se trabaja con las manos mojadas ni sobre un piso húmedo. Antes de tocar un cable se verifica que el circuito esté desenergizado y se pone un candado y una etiqueta en el breaker.",
+  "on_screen_text": []
+ }
+]

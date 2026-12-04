@@ -156,7 +156,9 @@ function parsePiece(raw: Record<string, unknown>, i: number, stage: StageDef, ct
             (ctx.models.size ? ` (objetos de biblioteca: ${[...ctx.models].map((m) => MODEL_PREFIX + m).join(', ')})` : ''));
         }
         const size = raw.size == null ? undefined : pick(raw.size, MODEL_SIZES, `${where}: size`);
-        return { ...base, prop, ...(size ? { size } : {}) };
+        // Nombre que se muestra bajo el objeto (lo pone el director con el nombre del concepto)
+        const name = text(raw.text, TEXT_MAX.label, `${where}: text`, { required: false, maxWord: MAX_WORD });
+        return { ...base, prop, text: name, ...(size ? { size } : {}) };
       }
       if (!stage.props.includes(prop)) {
         throw new Stage3dSpecError(`${where}: el objeto "${prop}" no existe en el escenario ${stage.id}` +
@@ -497,9 +499,9 @@ export function resolveStage3dSpec(raw: unknown, narration: string, ctx: Resolve
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Stage3dSpecError('el guion 3D debe ser un objeto JSON');
   const r = raw as Record<string, unknown>;
   const stageId = pick(r.stage, STAGES, 'escenario (stage)');
-  const patternId = pick(r.pattern, PATTERNS, 'patrón (pattern)');
+  let patternId = pick(r.pattern, PATTERNS, 'patrón (pattern)');
   const stage = STAGE_DEFS[stageId];
-  const pattern = PATTERN_DEFS[patternId];
+  let pattern = PATTERN_DEFS[patternId];
 
   if (!Array.isArray(r.pieces)) throw new Stage3dSpecError('pieces debe ser una lista');
   if (!Array.isArray(r.beats)) throw new Stage3dSpecError('beats debe ser una lista');
@@ -519,6 +521,13 @@ export function resolveStage3dSpec(raw: unknown, narration: string, ctx: Resolve
   for (const req of pattern.requires) {
     const sided = pieces.filter((p) => p.kind !== 'actor');
     if (req === 'two_sides' && !(sided.some((p) => isLeft(p.spot)) && sided.some((p) => isRight(p.spot)))) {
+      // Sin dos lados la escena sigue siendo válida como pasos (lo que se muestra no cambia)
+      const steps = PATTERN_DEFS.steps;
+      if (r.beats.length >= steps.minBeats && r.beats.length <= steps.maxBeats) {
+        patternId = 'steps';
+        pattern = steps;
+        break;
+      }
       throw new Stage3dSpecError(`el patrón ${pattern.id} necesita piezas a la izquierda y a la derecha (lugares que terminan en left y right)`);
     }
     if (req === 'actor' && !pieces.some((p) => p.kind === 'actor')) {

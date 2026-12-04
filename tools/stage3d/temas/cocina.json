@@ -1,0 +1,37 @@
+[
+ {
+  "scene_order": 1,
+  "topic": "cocina",
+  "title": "Cómo afilar un cuchillo",
+  "narration": "Un cuchillo sin filo es más peligroso que uno afilado, porque resbala sobre los alimentos. Para afilarlo se usa una piedra de afilar húmeda: se apoya la hoja con un ángulo de unos veinte grados y se desliza de la base a la punta, varias veces por cada lado. Al final se pasa por la chaira para alinear el filo.",
+  "on_screen_text": []
+ },
+ {
+  "scene_order": 2,
+  "topic": "cocina",
+  "title": "La cadena de frío",
+  "narration": "Los alimentos refrigerados deben mantenerse por debajo de cinco grados centígrados. La nevera se revisa con un termómetro y no se debe llenar demasiado, para que el aire circule. La carne cruda se guarda en la parte de abajo, en un recipiente tapado, para que sus jugos no goteen sobre otros alimentos.",
+  "on_screen_text": []
+ },
+ {
+  "scene_order": 3,
+  "topic": "cocina",
+  "title": "Preparar arepas",
+  "narration": "Para preparar arepas se mezcla harina de maíz precocida con agua tibia y una pizca de sal, y se amasa hasta que la masa no se pegue en las manos. Se forman bolitas, se aplanan hasta un centímetro de grosor y se asan en un sartén caliente o en una parrilla, unos cinco minutos por cada lado.",
+  "on_screen_text": []
+ },
+ {
+  "scene_order": 4,
+  "topic": "cocina",
+  "title": "Lavado de manos en cocina",
+  "narration": "Antes de manipular alimentos, el cocinero se lava las manos con agua y jabón durante al menos veinte segundos, frotando entre los dedos y bajo las uñas. Se seca con toallas de papel desechables. Debe repetirlo después de tocar carne cruda, la basura, el celular o de ir al baño.",
+  "on_screen_text": []
+ },
+ {
+  "scene_order": 5,
+  "topic": "cocina",
+  "title": "Uso de la olla a presión",
+  "narration": "La olla a presión cocina más rápido porque el vapor atrapado sube la temperatura por encima de cien grados. Nunca se llena más de dos tercios de su capacidad. Antes de abrirla hay que esperar a que salga todo el vapor por la válvula, o enfriarla bajo el chorro de agua fría.",
+  "on_screen_text": []
+ }
+]

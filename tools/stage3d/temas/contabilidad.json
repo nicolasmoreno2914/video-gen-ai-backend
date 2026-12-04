@@ -1,0 +1,37 @@
+[
+ {
+  "scene_order": 1,
+  "topic": "contabilidad",
+  "title": "Qué es un balance general",
+  "narration": "El balance general es una foto de la empresa en un día específico. A la izquierda están los activos: lo que la empresa tiene, como el dinero en el banco, el inventario y las máquinas. A la derecha están los pasivos, lo que debe, y el patrimonio, lo que es de los dueños. Siempre se cumple que activos es igual a pasivos más patrimonio.",
+  "on_screen_text": []
+ },
+ {
+  "scene_order": 2,
+  "topic": "contabilidad",
+  "title": "La partida doble",
+  "narration": "Cada operación se registra dos veces: en una cuenta como débito y en otra como crédito, por el mismo valor. Si la empresa compra un computador de dos millones de pesos en efectivo, aumenta la cuenta de equipos y disminuye la cuenta de caja. Por eso la suma de débitos siempre es igual a la suma de créditos.",
+  "on_screen_text": []
+ },
+ {
+  "scene_order": 3,
+  "topic": "contabilidad",
+  "title": "La factura electrónica",
+  "narration": "En Colombia la factura electrónica se genera en un software autorizado y se envía a la DIAN para su validación. Debe tener el NIT del vendedor y del comprador, la fecha, la descripción de los productos, el valor del IVA y el código único de facturación. Sin la validación de la DIAN la factura no sirve como soporte.",
+  "on_screen_text": []
+ },
+ {
+  "scene_order": 4,
+  "topic": "contabilidad",
+  "title": "Flujo de caja",
+  "narration": "El flujo de caja muestra el dinero que entra y sale cada mes. Una empresa puede tener utilidades y aun así quedarse sin efectivo, por ejemplo si sus clientes le pagan a noventa días pero ella debe pagar la nómina cada quince días. Por eso se proyectan los ingresos y los pagos mes a mes.",
+  "on_screen_text": []
+ },
+ {
+  "scene_order": 5,
+  "topic": "contabilidad",
+  "title": "Conciliación bancaria",
+  "narration": "La conciliación bancaria compara el saldo del libro de bancos de la empresa con el extracto que envía el banco. Las diferencias suelen ser cheques que aún no se cobran, consignaciones en tránsito o comisiones bancarias que la empresa no había registrado. Al final, los dos saldos deben coincidir.",
+  "on_screen_text": []
+ }
+]

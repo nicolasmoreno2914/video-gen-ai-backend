@@ -84,7 +84,34 @@
    * Estado de un objeto de biblioteca en t (función pura de t): parte resaltada (las demás se atenúan) con su
    * nombre, partes separadas (explode) y corte (cut) para ver por dentro.
    */
-  function seek(ctx, obj, pieceId, t, acts) {
+  /** Nombre del objeto bajo su base (el estudiante sabe qué está viendo), oculto mientras se resalta una parte. */
+  function nameTag(ctx, obj, pieceId, info, hide) {
+    var ov = document.getElementById('ov');
+    var e = document.getElementById('name-' + pieceId);
+    if (!info || !info.name || !ov) return;
+    if (!e) {
+      e = document.createElement('div');
+      e.id = 'name-' + pieceId;
+      e.className = 'ov-item ov-float ov-part';
+      e.dataset.piece = pieceId + ' (nombre)';
+      e.innerHTML = '<div class="ov-inner"><div class="ov-text"></div></div>';
+      e.querySelector('.ov-text').textContent = info.name;
+      ov.appendChild(e);
+    }
+    var q = hide ? 0 : Math.min(1, Math.max(0, (info.visible - 0.6) / 0.4));
+    if (q <= 0.05) { e.style.visibility = 'hidden'; return; }
+    var box = new ctx.THREE.Box3().setFromObject(obj.userData.modelBody);
+    var c = box.getCenter(new ctx.THREE.Vector3());
+    var p = window.__anim.project(c.x, box.min.y, box.max.z);
+    var W = window.innerWidth, H = window.innerHeight, bw = e.offsetWidth, bh = e.offsetHeight;
+    var x = Math.min(Math.max(p.x - bw / 2, W * 0.06), W * 0.94 - bw);
+    var y = Math.min(Math.max(p.y + 12, H * 0.06), H - (S3D.SUB_BAND || 0) - bh - 14);
+    e.style.visibility = 'visible';
+    e.style.opacity = String(q);
+    e.style.transform = 'translate(' + Math.round(x) + 'px,' + Math.round(y) + 'px)';
+  }
+
+  function seek(ctx, obj, pieceId, t, acts, info) {
     var THREE = ctx.THREE;
     var body = obj.userData.modelBody;
     if (!body) return;
@@ -96,6 +123,7 @@
       if (a.action.do === 'cut') cut = inOut(track(t, a.start, a.end));
     });
     var fq = focus ? inOut(track(t, focus.start, focus.end)) : 0;
+    nameTag(ctx, obj, pieceId, info, fq > 0.05 || !obj.visible);
     var center = new THREE.Vector3();
     var n = 0;
     body.children.forEach(function (m) { if (m.userData.center) { center.add(m.userData.center); n++; } });

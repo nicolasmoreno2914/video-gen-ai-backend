@@ -82,8 +82,10 @@ test('ids únicos, lugares sin repetir y referencias válidas', () => {
 });
 
 test('requisitos del patrón', () => {
-  // board_left cuenta como izquierda; sin nada a la derecha (el actor no cuenta) → error
-  rejects((s) => { s.pattern = 'compare'; s.pieces[3].spot = 'center'; s.beats[1].actions.pop(); }, /izquierda y a la derecha/);
+  // board_left cuenta como izquierda; sin nada a la derecha (el actor no cuenta) → queda como pasos
+  const oneSided = valid();
+  oneSided.pattern = 'compare'; oneSided.pieces[3].spot = 'center'; oneSided.beats[1].actions.pop();
+  assert.equal(resolveStage3dSpec(oneSided, NARRATION).pattern, 'steps');
   rejects((s) => {
     s.pattern = 'situation';
     s.pieces = s.pieces.filter((p: any) => p.kind !== 'actor');

@@ -1,0 +1,37 @@
+[
+ {
+  "scene_order": 1,
+  "topic": "mecanica automotriz",
+  "title": "El motor de cuatro tiempos",
+  "narration": "El motor de gasolina funciona en cuatro tiempos. En la admisión, el pistón baja y entra la mezcla de aire y combustible. En la compresión, el pistón sube y la aprieta. En la explosión, la bujía hace una chispa que empuja el pistón hacia abajo. En el escape, el pistón sube y saca los gases quemados.",
+  "on_screen_text": []
+ },
+ {
+  "scene_order": 2,
+  "topic": "mecanica automotriz",
+  "title": "Cambio de aceite",
+  "narration": "El aceite del motor se cambia cada cinco a diez mil kilómetros, según el fabricante. Con el motor tibio, se quita el tapón del cárter y se deja salir el aceite viejo a un recipiente. Se cambia el filtro de aceite, se pone de nuevo el tapón y se llena con el aceite nuevo, revisando el nivel con la varilla.",
+  "on_screen_text": []
+ },
+ {
+  "scene_order": 3,
+  "topic": "mecanica automotriz",
+  "title": "Los frenos de disco",
+  "narration": "Cuando el conductor pisa el pedal de freno, el líquido de frenos transmite la presión hasta la mordaza. La mordaza aprieta las pastillas contra el disco, que gira con la rueda, y la fricción detiene el vehículo. Si al frenar se escucha un chirrido metálico, las pastillas están gastadas y hay que cambiarlas.",
+  "on_screen_text": []
+ },
+ {
+  "scene_order": 4,
+  "topic": "mecanica automotriz",
+  "title": "La batería del carro",
+  "narration": "La batería de doce voltios da la energía para arrancar el motor. Una vez encendido, el alternador la recarga. Si los bornes tienen un polvo blanco o verde, hay sulfatación: se limpian con un cepillo y agua con bicarbonato. Con un multímetro se revisa que el voltaje esté por encima de doce coma cuatro voltios.",
+  "on_screen_text": []
+ },
+ {
+  "scene_order": 5,
+  "topic": "mecanica automotriz",
+  "title": "Revisión de llantas",
+  "narration": "La presión de las llantas se revisa en frío con un medidor, y debe coincidir con la que indica la etiqueta en el marco de la puerta. La profundidad del labrado no debe ser menor a uno coma seis milímetros. Una llanta con poca presión se calienta, gasta más combustible y se puede reventar.",
+  "on_screen_text": []
+ }
+]

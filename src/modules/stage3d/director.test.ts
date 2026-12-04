@@ -181,3 +181,19 @@ test('variedad: tres escenas seguidas en el aula con objetos pasan por el estudi
   const v = enforceVariety([0, 1, 2].map((i) => ({ stage: 'classroom' as const, pattern: (['steps', 'parts', 'compare'] as const)[i], entities: [{ es: 'corazón', en: 'heart' }] })));
   assert.deepEqual(v.map((x) => x.stage), ['classroom', 'classroom', 'studio']);
 });
+
+test('objetos de biblioteca: llevan su nombre y el estudio siempre exhibe uno al centro', async () => {
+  const { placeLibraryPieces } = await import('./director');
+  const raw: any = { stage: 'studio', pieces: [
+    { id: 'a', kind: 'card', spot: 'center', text: 'Hola' },
+    { id: 'm', kind: 'prop', spot: 'left', prop: 'm:pulse_oximeter' },
+  ] };
+  placeLibraryPieces(raw, { pulse_oximeter: 'oxímetro de pulso' });
+  assert.equal(raw.pieces[1].spot, 'center');
+  assert.equal(raw.pieces[0].spot, 'left');
+  assert.equal(raw.pieces[1].text, 'Oxímetro de pulso');
+  const none: any = { stage: 'studio', pieces: [{ id: 'c', kind: 'card', spot: 'panel_left', text: 'X' }] };
+  placeLibraryPieces(none, {});
+  assert.equal(none.stage, 'classroom');
+  assert.equal(none.pieces[0].spot, 'board_left');
+});

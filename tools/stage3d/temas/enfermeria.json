@@ -1,0 +1,37 @@
+[
+ {
+  "scene_order": 1,
+  "topic": "enfermeria",
+  "title": "Toma de signos vitales",
+  "narration": "Los signos vitales son la temperatura, la frecuencia cardíaca, la frecuencia respiratoria, la presión arterial y la saturación de oxígeno. La saturación se mide con el oxímetro de pulso, que se pone en el dedo índice; un valor normal está por encima de noventa y cuatro por ciento. Todo se registra en la historia clínica.",
+  "on_screen_text": []
+ },
+ {
+  "scene_order": 2,
+  "topic": "enfermeria",
+  "title": "Aplicar una inyección intramuscular",
+  "narration": "Para una inyección intramuscular en el glúteo, se divide la nalga en cuatro cuadrantes y se aplica en el cuadrante superior externo, para no tocar el nervio ciático. Se limpia la piel con alcohol, se introduce la aguja en ángulo de noventa grados y se inyecta el medicamento despacio.",
+  "on_screen_text": []
+ },
+ {
+  "scene_order": 3,
+  "topic": "enfermeria",
+  "title": "Canalizar una vena",
+  "narration": "Para canalizar una vena del antebrazo se pone un torniquete unos diez centímetros arriba del sitio. Se limpia la piel, se introduce el catéter con el bisel hacia arriba y, cuando se ve sangre en la cámara, se avanza el catéter y se retira la aguja. Se suelta el torniquete y se conecta el equipo de venoclisis.",
+  "on_screen_text": []
+ },
+ {
+  "scene_order": 4,
+  "topic": "enfermeria",
+  "title": "Prevención de úlceras por presión",
+  "narration": "Un paciente que pasa mucho tiempo en cama puede desarrollar úlceras por presión en los talones, la cadera y el sacro. Para prevenirlas se le cambia de posición cada dos horas, se usa un colchón antiescaras y se mantiene la piel limpia y seca. Se revisan esas zonas todos los días.",
+  "on_screen_text": []
+ },
+ {
+  "scene_order": 5,
+  "topic": "enfermeria",
+  "title": "Lavado de manos clínico",
+  "narration": "La Organización Mundial de la Salud define cinco momentos para la higiene de manos: antes de tocar al paciente, antes de un procedimiento limpio, después del riesgo de contacto con fluidos, después de tocar al paciente y después de tocar su entorno. Con gel antibacterial el lavado dura entre veinte y treinta segundos.",
+  "on_screen_text": []
+ }
+]

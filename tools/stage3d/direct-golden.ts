@@ -195,6 +195,39 @@ async function main(): Promise<void> {
   }
   const wall = (Date.now() - t0) / 1000;
 
+  // --motion: como en producción, lo que el 3D no alcanzó (simple o classic) se ofrece a la animación 2D (OpenAI)
+  const motionScenes = new Set<number>();
+  if (flag('motion') && real) {
+    const { default: OpenAI } = await import('openai');
+    const { directMotionScenes } = await import('../../src/modules/ai/motion-director');
+    const oa = new OpenAI();
+    const spec = process.env.OPENAI_MODEL || 'gpt-4.1';
+    const fallback = outcomes.filter((o) => o.mode !== '3d').map((o) => {
+      const g = golden.find((x) => x.scene_order === o.scene_order)!;
+      return { scene_order: g.scene_order, title: g.title, narration: g.narration, layout_type: 'icon_cards', estimated_duration_seconds: 30, image_prompt: null, requires_ai_image: false };
+    });
+    if (fallback.length) {
+      await directMotionScenes({ scenes: fallback } as never, {
+        jobId: 'golden', maxScenes: Number(arg('motion-max') ?? '4'), classifierModel: 'gpt-4.1-mini', logger,
+        call: async (messages, op, model) => {
+          const m = model ?? spec;
+          const r = await oa.chat.completions.create({ model: m, messages, temperature: 0.3, max_tokens: 4000, response_format: { type: 'json_object' } });
+          spent += track(op, m, r.usage as never);
+          return JSON.parse(r.choices[0]?.message?.content ?? '{}') as Record<string, unknown>;
+        },
+        vision: async (jpeg, prompt) => {
+          const r = await oa.chat.completions.create({
+            model: 'gpt-4.1-mini', temperature: 0, max_tokens: 600, response_format: { type: 'json_object' },
+            messages: [{ role: 'user', content: [{ type: 'text', text: prompt }, { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${jpeg}`, detail: 'high' } }] }],
+          });
+          spent += track('motion_vision', 'gpt-4.1-mini', r.usage as never);
+          return JSON.parse(r.choices[0]?.message?.content ?? '{}') as Record<string, unknown>;
+        },
+      });
+      for (const f of fallback) if (f.layout_type === 'motion_scene') motionScenes.add(f.scene_order);
+    }
+  }
+
   // Exportar HTML para dibujar en Modal
   const index: Array<{ id: string; duration: number; file: string }> = [];
   for (const o of outcomes) {
@@ -230,7 +263,7 @@ async function main(): Promise<void> {
     F5_projected_minutes_per_video: Number(((wall / n) * 25 / 60).toFixed(1)),
     F7_stages_used: [...new Set(outcomes.map((o) => o.stage).filter(Boolean))], F7_triples: triples,
     usage,
-    per_scene: outcomes.map((o) => ({ ...o, spec: undefined, title: golden.find((g) => g.scene_order === o.scene_order)?.title })),
+    per_scene: outcomes.map((o) => ({ ...o, spec: undefined, motion: motionScenes.has(o.scene_order), title: golden.find((g) => g.scene_order === o.scene_order)?.title })),
     specs: Object.fromEntries(outcomes.filter((o) => o.spec).map((o) => [o.scene_order, o.spec])),
   };
   fs.writeFileSync(path.join(outDir, 'informe.json'), JSON.stringify(report, null, 2));
@@ -238,4 +271,4 @@ async function main(): Promise<void> {
   for (const o of report.per_scene) console.log(`${o.scene_order} ${o.mode.padEnd(7)} ${String(o.stage)}/${String(o.pattern)} intentos=${o.attempts} — ${o.title}${o.problems.length ? `\n    ${o.problems.join('\n    ')}` : ''}`);
 }
 
-main().catch((e) => { console.error(e); process.exit(1); });
+main().then(() => process.exit(0)).catch((e) => { console.error(e); process.exit(1); });

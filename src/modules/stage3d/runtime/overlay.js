@@ -164,8 +164,20 @@
           var it = items[id];
           if (!it.txt || !it.surface) return;
           var size = parseFloat(getComputedStyle(it.txt).fontSize);
-          while (size > 18 && (it.inner.scrollHeight > it.el.clientHeight + 1 || it.txt.scrollWidth > it.txt.clientWidth + 1)) {
-            size -= 2;
+          var img = it.inner.querySelector('.ov-img');
+          var pct = 46;
+          var over = function () {
+            return it.inner.scrollHeight > it.inner.clientHeight + 1 || it.inner.scrollWidth > it.inner.clientWidth + 1 ||
+              it.txt.scrollWidth > it.txt.clientWidth + 1;
+          };
+          // Primero la letra (hasta 30 px), luego la ilustración se achica, luego la letra hasta 18 px y, si aún
+          // no cabe, la ilustración se quita: el texto es lo que importa
+          for (var guard = 0; guard < 60 && over(); guard++) {
+            if (size > 30) size -= 2;
+            else if (img && img.parentNode && pct > 22) { pct -= 6; img.style.height = pct + '%'; continue; }
+            else if (size > 18) size -= 2;
+            else if (img && img.parentNode) { img.remove(); continue; }
+            else break;
             it.txt.style.fontSize = size + 'px';
           }
         });

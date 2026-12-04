@@ -245,7 +245,7 @@
         });
         obj.visible = v > 0.001;
         obj.scale.setScalar(obj.userData.baseScale * ease.back(v) * (1 + 0.08 * pulse));
-        if (obj.userData.model && S3D.models) S3D.models.seek(ctx, obj, p.id, t, acts);
+        if (obj.userData.model && S3D.models) S3D.models.seek(ctx, obj, p.id, t, acts, { visible: v, name: p.text });
       });
       // Flujos de partículas entre piezas (sangre, agua, petróleo…)
       if (S3D.models) {

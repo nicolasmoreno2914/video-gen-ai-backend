@@ -1,0 +1,37 @@
+[
+ {
+  "scene_order": 1,
+  "topic": "historia",
+  "title": "El grito de independencia",
+  "narration": "El 20 de julio de 1810, en Santa Fe de Bogotá, un grupo de criollos pidió prestado un florero al comerciante español José González Llorente. Ante su negativa estalló una discusión en la plaza mayor, la gente salió a la calle y esa misma noche se firmó el acta que creó una junta de gobierno.",
+  "on_screen_text": []
+ },
+ {
+  "scene_order": 2,
+  "topic": "historia",
+  "title": "La campaña libertadora",
+  "narration": "En 1819 Simón Bolívar cruzó los Andes desde los llanos con un ejército de soldados llaneros y venezolanos. Atravesaron el páramo de Pisba con frío y lluvia, y muchos murieron en el camino. El 7 de agosto vencieron al ejército realista en el puente de Boyacá, en una batalla que duró unas dos horas.",
+  "on_screen_text": []
+ },
+ {
+  "scene_order": 3,
+  "topic": "historia",
+  "title": "La imprenta de Gutenberg",
+  "narration": "Hacia 1450, Johannes Gutenberg creó en Alemania una imprenta con tipos móviles de metal. Cada letra era una pieza que se podía reutilizar, y una prensa de madera pasaba la tinta al papel. Antes un libro se copiaba a mano durante meses; con la imprenta se podían hacer cientos de copias.",
+  "on_screen_text": []
+ },
+ {
+  "scene_order": 4,
+  "topic": "historia",
+  "title": "Las pirámides de Egipto",
+  "narration": "La gran pirámide de Guiza se construyó hace unos cuatro mil quinientos años como tumba del faraón Keops. Tiene más de dos millones de bloques de piedra caliza, algunos de varias toneladas. Los obreros los movían sobre trineos de madera y rampas, y la pirámide medía originalmente unos ciento cuarenta y seis metros de alto.",
+  "on_screen_text": []
+ },
+ {
+  "scene_order": 5,
+  "topic": "historia",
+  "title": "La revolución industrial",
+  "narration": "A finales del siglo dieciocho, en Inglaterra, la máquina de vapor empezó a mover los telares de las fábricas. El carbón calentaba el agua de una caldera y el vapor empujaba un pistón. Las ciudades crecieron alrededor de las fábricas y aparecieron el ferrocarril y los barcos de vapor.",
+  "on_screen_text": []
+ }
+]

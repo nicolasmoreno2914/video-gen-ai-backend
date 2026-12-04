@@ -1,0 +1,37 @@
+[
+ {
+  "scene_order": 1,
+  "topic": "agricultura cafe",
+  "title": "El almácigo de café",
+  "narration": "El café se siembra primero en un germinador con arena, donde la semilla brota en unos dos meses. Luego cada plántula, llamada chapola, se pasa a una bolsa con tierra y abono, en el almácigo. Allí crece bajo sombra unos seis meses, hasta tener entre ocho y doce pares de hojas.",
+  "on_screen_text": []
+ },
+ {
+  "scene_order": 2,
+  "topic": "agricultura cafe",
+  "title": "La siembra en el lote",
+  "narration": "Para sembrar el café en el lote se hacen hoyos de unos treinta centímetros de profundidad, a la distancia indicada según la variedad. Se quita la bolsa sin romper el pan de tierra, se pone la planta en el hoyo y se rellena con tierra apretando bien. Es mejor sembrar al inicio de la temporada de lluvias.",
+  "on_screen_text": []
+ },
+ {
+  "scene_order": 3,
+  "topic": "agricultura cafe",
+  "title": "La broca del café",
+  "narration": "La broca es un pequeño escarabajo que perfora el grano de café y pone sus huevos adentro. Para controlarla se recogen todos los frutos maduros y los que caen al suelo, se usan trampas con alcohol y se aplica el hongo Beauveria bassiana, que ataca al insecto sin dañar el cultivo.",
+  "on_screen_text": []
+ },
+ {
+  "scene_order": 4,
+  "topic": "agricultura cafe",
+  "title": "La recolección",
+  "narration": "El café se recoge a mano, grano por grano, escogiendo solo los frutos maduros de color rojo o amarillo. Los granos verdes no se deben recoger porque dañan la calidad. El recolector lleva un canasto amarrado a la cintura y vacía la cosecha en costales que luego se llevan al beneficiadero.",
+  "on_screen_text": []
+ },
+ {
+  "scene_order": 5,
+  "topic": "agricultura cafe",
+  "title": "El beneficio del café",
+  "narration": "En el beneficiadero, la despulpadora quita la cáscara roja del grano. Después el café se deja fermentar en un tanque entre doce y dieciocho horas, se lava con agua limpia para quitar el mucílago y se seca al sol o en un secador hasta que la humedad baje al doce por ciento. Así queda el café pergamino seco.",
+  "on_screen_text": []
+ }
+]

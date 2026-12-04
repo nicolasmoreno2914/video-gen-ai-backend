@@ -1,0 +1,37 @@
+[
+ {
+  "scene_order": 1,
+  "topic": "ventas",
+  "title": "El embudo de ventas",
+  "narration": "El embudo de ventas muestra cómo los clientes avanzan desde que conocen la empresa hasta que compran. Arriba están todos los contactos interesados, en el medio los que piden una cotización y abajo los que firman. Si de cien contactos solo compran cinco, la tasa de conversión es del cinco por ciento.",
+  "on_screen_text": []
+ },
+ {
+  "scene_order": 2,
+  "topic": "ventas",
+  "title": "Manejo de objeciones",
+  "narration": "Cuando el cliente dice que el producto es muy caro, no se discute. Primero se escucha, luego se pregunta con qué lo está comparando, y después se muestra el valor: cuánto dinero o tiempo le ahorra. Una objeción no es un rechazo, es una señal de que el cliente necesita más información para decidir.",
+  "on_screen_text": []
+ },
+ {
+  "scene_order": 3,
+  "topic": "ventas",
+  "title": "La llamada de prospección",
+  "narration": "En una llamada de prospección, los primeros diez segundos son clave. El vendedor dice su nombre, la empresa y un beneficio concreto para el cliente. Luego hace una pregunta abierta, por ejemplo cómo están manejando hoy su inventario, y escucha. La meta de la primera llamada es agendar una reunión, no vender.",
+  "on_screen_text": []
+ },
+ {
+  "scene_order": 4,
+  "topic": "ventas",
+  "title": "El CRM",
+  "narration": "Un CRM es el sistema donde el equipo registra cada cliente, cada llamada y cada cotización. Así cualquier vendedor sabe en qué va la negociación y cuándo hacer el siguiente seguimiento. Cada oportunidad pasa por etapas, como contacto, propuesta y cierre, y el gerente ve cuánto dinero hay en cada etapa.",
+  "on_screen_text": []
+ },
+ {
+  "scene_order": 5,
+  "topic": "ventas",
+  "title": "Cierre de la venta",
+  "narration": "Para cerrar la venta se resume lo que el cliente necesita y cómo el producto lo resuelve, y se le pregunta directamente si quiere empezar. Si duda, se ofrece una opción concreta, como iniciar con un plan pequeño o una prueba de treinta días. Después del sí, se confirma por escrito la fecha de entrega y la forma de pago.",
+  "on_screen_text": []
+ }
+]

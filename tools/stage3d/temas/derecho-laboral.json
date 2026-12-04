@@ -1,0 +1,37 @@
+[
+ {
+  "scene_order": 1,
+  "topic": "derecho laboral",
+  "title": "El contrato de trabajo",
+  "narration": "El contrato de trabajo tiene tres elementos: la prestación personal del servicio, la subordinación al empleador y un salario. Puede ser a término fijo, a término indefinido o por obra o labor. Aunque sea verbal, si se cumplen esos tres elementos existe un contrato y el trabajador tiene todos sus derechos.",
+  "on_screen_text": []
+ },
+ {
+  "scene_order": 2,
+  "topic": "derecho laboral",
+  "title": "Las prestaciones sociales",
+  "narration": "Además del salario, el empleador debe pagar prestaciones sociales: la prima de servicios, que equivale a un mes de salario al año pagado en dos partes, las cesantías, que se consignan en un fondo antes del 14 de febrero, los intereses sobre las cesantías y la dotación de ropa y calzado de trabajo.",
+  "on_screen_text": []
+ },
+ {
+  "scene_order": 3,
+  "topic": "derecho laboral",
+  "title": "La jornada laboral",
+  "narration": "La jornada máxima legal en Colombia se está reduciendo de forma gradual hasta llegar a cuarenta y dos horas a la semana. Las horas extra diurnas se pagan con un recargo del veinticinco por ciento y las nocturnas con un setenta y cinco por ciento. El trabajo en domingo o festivo también tiene recargo.",
+  "on_screen_text": []
+ },
+ {
+  "scene_order": 4,
+  "topic": "derecho laboral",
+  "title": "El despido sin justa causa",
+  "narration": "Si el empleador termina un contrato a término indefinido sin justa causa, debe pagar una indemnización. Para quien gana menos de diez salarios mínimos, son treinta días de salario por el primer año y veinte días por cada año adicional. Además debe pagar la liquidación con las prestaciones pendientes.",
+  "on_screen_text": []
+ },
+ {
+  "scene_order": 5,
+  "topic": "derecho laboral",
+  "title": "La afiliación a seguridad social",
+  "narration": "Desde el primer día de trabajo, el empleador debe afiliar al trabajador a una EPS para salud, a un fondo de pensiones, a una ARL para riesgos laborales y a una caja de compensación familiar. Si el trabajador sufre un accidente y no estaba afiliado a la ARL, el empleador debe asumir todos los costos.",
+  "on_screen_text": []
+ }
+]

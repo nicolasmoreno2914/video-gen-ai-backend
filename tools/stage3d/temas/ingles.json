@@ -1,0 +1,37 @@
+[
+ {
+  "scene_order": 1,
+  "topic": "ingles",
+  "title": "El presente simple",
+  "narration": "El presente simple se usa para rutinas y hechos. Con I, you, we y they, el verbo va igual: I work in an office. Con he, she e it, se agrega una s al verbo: she works in a hospital. Para negar se usa don't o doesn't, y para preguntar se empieza con do o does.",
+  "on_screen_text": []
+ },
+ {
+  "scene_order": 2,
+  "topic": "ingles",
+  "title": "Pedir en un restaurante",
+  "narration": "En un restaurante, el mesero pregunta: are you ready to order? Puedes responder: I would like a chicken salad, please. Para pedir la cuenta se dice: could we have the check, please? En Estados Unidos es normal dejar una propina de entre quince y veinte por ciento del total.",
+  "on_screen_text": []
+ },
+ {
+  "scene_order": 3,
+  "topic": "ingles",
+  "title": "Los números y la hora",
+  "narration": "Para decir la hora en inglés se dice it's y luego la hora: it's seven o'clock. Para las siete y media se dice it's half past seven o it's seven thirty. Para las siete y cuarto, it's a quarter past seven, y para las siete y cuarenta y cinco, it's a quarter to eight.",
+  "on_screen_text": []
+ },
+ {
+  "scene_order": 4,
+  "topic": "ingles",
+  "title": "Presentarse en una entrevista",
+  "narration": "En una entrevista de trabajo en inglés, empieza saludando: nice to meet you. Cuando te pidan tell me about yourself, di tu nombre, tu profesión y tu experiencia más importante, por ejemplo: I am an accountant with five years of experience in small businesses. Termina con por qué te interesa el cargo.",
+  "on_screen_text": []
+ },
+ {
+  "scene_order": 5,
+  "topic": "ingles",
+  "title": "Pedir direcciones",
+  "narration": "Para pedir direcciones se pregunta: excuse me, how do I get to the train station? Te pueden responder: go straight for two blocks, then turn left at the bank. It's next to the pharmacy. Las palabras clave son go straight, turn left, turn right, next to y across from.",
+  "on_screen_text": []
+ }
+]

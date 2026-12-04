@@ -112,6 +112,38 @@ export function enforceVariety<T extends { stage: StageId; pattern: PatternId }>
   return out;
 }
 
+/**
+ * Objetos de biblioteca en el guion: cada uno lleva su nombre bajo la base (si la IA no puso otro) y el estudio
+ * siempre exhibe uno en center (se mueve allí el primero; sin ninguno, la escena pasa al aula).
+ */
+export function placeLibraryPieces(raw: Record<string, unknown>, labels: Record<string, string>): string[] {
+  const fixes: string[] = [];
+  const pieces = Array.isArray(raw.pieces) ? (raw.pieces as Array<Record<string, unknown>>) : [];
+  const isModel = (x: Record<string, unknown>) => x?.kind === 'prop' && typeof x.prop === 'string' && x.prop.startsWith(MODEL_PREFIX);
+  for (const x of pieces) {
+    if (!isModel(x)) continue;
+    // Siempre el nombre del objeto (la IA a veces pone ahí el tema de la escena)
+    const label = labels[(x.prop as string).slice(MODEL_PREFIX.length)];
+    if (label) x.text = label.charAt(0).toUpperCase() + label.slice(1);
+  }
+  if (raw.stage !== 'studio' || pieces.some((x) => isModel(x) && x.spot === 'center')) return fixes;
+  const model = pieces.find(isModel);
+  if (model) {
+    const occupant = pieces.find((x) => x.spot === 'center');
+    if (occupant) occupant.spot = model.spot;
+    model.spot = 'center';
+    fixes.push(`"${String(model.id)}" al centro del estudio`);
+  } else {
+    raw.stage = 'classroom';
+    for (const x of pieces) {
+      if (x.spot === 'panel_left') x.spot = 'board_left';
+      else if (x.spot === 'panel_right') x.spot = 'board_right';
+    }
+    fixes.push('estudio sin objeto de biblioteca → aula');
+  }
+  return fixes;
+}
+
 /** Cambia nombres de ilustraciones aproximados por el exacto; error con sugerencias si no existe. */
 function fixImages(raw: Record<string, unknown>, sceneImage: boolean): void {
   const pieces = Array.isArray(raw.pieces) ? (raw.pieces as Array<Record<string, unknown>>) : [];
@@ -215,6 +247,7 @@ export async function directStage3dScenes(scenes: Stage3dSceneInput[], opts: Sta
       : '';
     let feedback = '';
     let lastRaw = '';
+    let infraRetry = false;
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       out.attempts = attempt;
       try {
@@ -229,6 +262,8 @@ export async function directStage3dScenes(scenes: Stage3dSceneInput[], opts: Sta
         if (fixes.length) logger.log(`[Stage3dDirector] [${jobId}] Escena ${p.scene.scene_order}: acomodado ${fixes.join('; ')}`);
         lastRaw = JSON.stringify(raw);
         fixImages(raw, p.sceneImage);
+        const placed = placeLibraryPieces(raw, Object.fromEntries(concepts.map((c) => [c.key, c.label])));
+        if (placed.length) logger.log(`[Stage3dDirector] [${jobId}] Escena ${p.scene.scene_order}: acomodado ${placed.join('; ')}`);
         const parsed = resolveStage3dSpec(raw, narration, { models, modelParts });
         checkStage3dNumbers(parsed, narration);
         checkLiteralProps(parsed, narration);
@@ -260,8 +295,16 @@ export async function directStage3dScenes(scenes: Stage3dSceneInput[], opts: Sta
         const m = msg(err);
         out.problems.push(`intento ${attempt}: ${m}`);
         logger.warn(`[Stage3dDirector] [${jobId}] Escena ${p.scene.scene_order} intento ${attempt}: ${m}`);
-        // Errores de la API (o del navegador) no se corrigen con explicaciones
-        if (!(err instanceof Stage3dSpecError) && !(err instanceof SyntaxError)) break;
+        // Errores de la API (o del navegador) no se corrigen con explicaciones. Un navegador lento (servidor
+        // ocupado) se reintenta una vez sin gastar el intento
+        if (!(err instanceof Stage3dSpecError) && !(err instanceof SyntaxError)) {
+          if (/timed? ?out|timeout|Target closed|Protocol error/i.test(m) && !infraRetry) {
+            infraRetry = true;
+            attempt--;
+            continue;
+          }
+          break;
+        }
         feedback = `\n\nTU INTENTO ANTERIOR:\n${lastRaw.slice(0, 6000)}\n\nNO ERA VÁLIDO: ${m}.\n` +
           'Corrige SOLO esos problemas y devuelve el JSON completo.';
       }
