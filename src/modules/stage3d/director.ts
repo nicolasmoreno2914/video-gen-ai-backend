@@ -199,7 +199,8 @@ export async function directStage3dScenes(scenes: Stage3dSceneInput[], opts: Sta
         `${concepts.map((c) => `${MODEL_PREFIX}${c.key} = ${c.label}${partsText(c.key)}`).join('; ')}\n` +
         'ACCIONES CON ESTOS OBJETOS: {"do":"focus_part","target":id,"part":"<parte o palabra de una parte, en inglés>","text":"nombre en ' +
         'español"} resalta esa parte; {"do":"explode","target":id} separa sus partes; {"do":"cut","target":id} lo corta para ver ' +
-        'por dentro; {"do":"stream","from":id,"to":id,"what":"blood|water|oil|air|energy|data"} muestra un flujo entre dos piezas.\n'
+        'por dentro; {"do":"stream","from":id,"to":id,"what":"blood|water|oil|air|energy|data"} muestra un flujo entre dos piezas. ' +
+        'Son acciones propias (van en "do", no dentro de "stage"); focus_part y explode solo con objetos que listan partes.\n'
       : '';
     let feedback = '';
     let lastRaw = '';

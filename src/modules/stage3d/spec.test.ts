@@ -184,3 +184,25 @@ test('ponerse un objeto (wear): solo equipo, visible y una vez', () => {
   bad((s) => { s.beats[2].actions = [{ do: 'highlight', target: 'casco' }]; }, /oculta/);
   bad((s) => { s.beats[1].actions[0].actor = 'casco'; }, /no es un actor/);
 });
+
+test('acciones de biblioteca: dentro de "stage" se aceptan; sin partes o sin modelo se vuelven highlight', () => {
+  const narr = 'Este es el tensiómetro digital. Se coloca en el brazo y se presiona el botón para medir la presión arterial.';
+  const raw = (actions: unknown[]) => ({
+    stage: 'classroom', pattern: 'parts',
+    pieces: [
+      { id: 'tens', kind: 'prop', spot: 'center', prop: 'm:bp' },
+      { id: 'n1', kind: 'card', spot: 'board_left', text: 'En el brazo' },
+      { id: 'n2', kind: 'card', spot: 'board_right', text: 'Presiona el botón' },
+    ],
+    beats: [
+      { cue: 'Este es el tensiómetro', actions },
+      { cue: 'Se coloca en el brazo', actions: [{ do: 'show', target: 'n1' }] },
+      { cue: 'se presiona el botón', actions: [{ do: 'show', target: 'n2' }] },
+    ],
+  });
+  const withParts = resolveStage3dSpec(raw([{ do: 'stage', name: 'focus_part', args: { target: 'tens', part: 'cuff', text: 'Brazalete' } }]), narr, { models: new Set(['bp']), modelParts: { bp: ['cuff', 'screen'] } });
+  assert.equal(withParts.beats[0].actions[0].do, 'focus_part');
+  const noParts = resolveStage3dSpec(raw([{ do: 'focus_part', target: 'tens', part: 'cuff', text: 'Brazalete' }, { do: 'explode', target: 'tens' }]), narr, { models: new Set(['bp']), modelParts: { bp: [] } });
+  assert.deepEqual(noParts.beats[0].actions.map((a) => a.do), ['highlight', 'highlight']);
+  assert.throws(() => resolveStage3dSpec(raw([{ do: 'focus_part', target: 'tens', part: 'pump', text: 'Bomba' }]), narr, { models: new Set(['bp']), modelParts: { bp: ['cuff'] } }), /no existe/);
+});

@@ -240,6 +240,8 @@ function parseStageArgs(name: string, rawArgs: unknown, kinds: Readonly<Record<s
   return out;
 }
 
+const MODEL_ACTIONS = ['focus_part', 'explode', 'cut', 'stream'] as const;
+
 function parseAction(raw: Record<string, unknown>, where: string, stage: StageDef, pattern: PatternDef): Stage3dAction {
   const kinds = ['show', 'hide', 'highlight', 'point', 'walk', 'gesture', 'wear', 'stamp', 'count', 'mark', 'shot', 'stage', 'focus_part', 'explode', 'cut', 'stream'] as const;
   const d = pick(raw.do, kinds, `${where}: do`);
@@ -278,6 +280,11 @@ function parseAction(raw: Record<string, unknown>, where: string, stage: StageDe
       return { do: d, from: str(raw.from, 30), to: str(raw.to, 30), what: raw.what == null ? 'blood' : pick(raw.what, STREAM_KINDS, `${where}: what`) };
     case 'stage': {
       const name = str(raw.name, 30);
+      // El modelo a veces escribe las acciones de objetos de biblioteca como acción del escenario
+      if ((MODEL_ACTIONS as readonly string[]).includes(name)) {
+        const args = raw.args && typeof raw.args === 'object' ? (raw.args as Record<string, unknown>) : {};
+        return parseAction({ ...args, ...raw, do: name }, where, stage, pattern);
+      }
       const argKinds = stage.actions[name];
       if (!argKinds) {
         const list = Object.keys(stage.actions);
@@ -330,10 +337,14 @@ function checkReferences(beats: Stage3dBeat[], pieces: Stage3dPiece[], stage: St
       case 'explode':
       case 'cut': {
         const p = piece(a.target, where);
-        if (!isModelProp(p.prop)) throw new Stage3dSpecError(`${where}: "${a.target}" no es un objeto de biblioteca (prop "m:…"); ${a.do} solo sirve con esos`);
         mustBeVisible(a.target, where);
-        if (a.do === 'focus_part' && ctx.modelParts) {
-          const parts = ctx.modelParts[p.prop!.slice(MODEL_PREFIX.length)] ?? [];
+        const parts = isModelProp(p.prop) ? ctx.modelParts?.[p.prop!.slice(MODEL_PREFIX.length)] : undefined;
+        // Sin modelo de biblioteca, o sin partes nombradas: se resalta el objeto entero (no se gasta un intento)
+        if (!isModelProp(p.prop) || (a.do !== 'cut' && parts && !parts.length)) {
+          b.actions[j] = { do: 'highlight', target: a.target };
+          break;
+        }
+        if (a.do === 'focus_part' && parts) {
           if (!parts.some((n) => n.includes(a.part))) {
             throw new Stage3dSpecError(`${where}: la parte "${a.part}" no existe en "${p.prop}"` + (parts.length ? ` (partes: ${parts.slice(0, 30).join(', ')})` : ' (este objeto no tiene partes)'));
           }

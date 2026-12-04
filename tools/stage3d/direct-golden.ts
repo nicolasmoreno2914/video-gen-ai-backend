@@ -1,11 +1,14 @@
 import { Logger } from '@nestjs/common';
+import { AssetLibrary, ConceptRow, puppeteerShot } from '../../src/modules/stage3d/asset-library';
+import { assetClientConfigFromEnv, modalAssetSearch } from '../../src/modules/stage3d/asset-client';
+import { launchStage3dBrowser } from '../../src/modules/stage3d/browser';
 import * as fs from 'fs';
 import * as path from 'path';
 import type { JsonCall, VisionCall } from '../../src/modules/ai/motion-director';
 import { directStage3dScenes, Stage3dOutcome, Stage3dSceneInput } from '../../src/modules/stage3d/director';
 import { fakeWordTimings } from '../../src/modules/stage3d/estimated-timings';
 import { Stage3dPreview } from '../../src/modules/stage3d/preview';
-import { buildStage3dTemplate, resolveImages } from '../../src/modules/stage3d/template';
+import { buildStage3dTemplate, resolveImages, runtimeSource, threeSource } from '../../src/modules/stage3d/template';
 import { buildTimeline } from '../../src/modules/stage3d/timing';
 
 // Corre el director 3D sobre el set de prueba (tools/stage3d/golden.json) y escribe un informe.
@@ -91,7 +94,7 @@ async function main(): Promise<void> {
   if (!outDir || outDir.startsWith('--')) throw new Error('falta la carpeta de salida');
   fs.mkdirSync(outDir, { recursive: true });
   const only = arg('only')?.split(',').map(Number);
-  const golden = (JSON.parse(fs.readFileSync(path.join(__dirname, 'golden.json'), 'utf8')) as GoldenScene[])
+  const golden = (JSON.parse(fs.readFileSync(arg('golden') ?? path.join(__dirname, 'golden.json'), 'utf8')) as GoldenScene[])
     .filter((g) => !only || only.includes(g.scene_order));
   const real = flag('real');
   const provider = arg('provider') ?? 'openai';
@@ -171,12 +174,24 @@ async function main(): Promise<void> {
 
   const checker = new Stage3dPreview(BRAND);
   const logger = new Logger('Golden');
+  // --library=<carpeta>: biblioteca de conceptos real (Modal + revisión visual), con almacén en archivos
+  const libDir = arg('library');
+  const libRows: Record<string, ConceptRow> = libDir && fs.existsSync(path.join(libDir, 'concepts.json')) ? JSON.parse(fs.readFileSync(path.join(libDir, 'concepts.json'), 'utf8')) : {};
+  const libBrowserRef: { b: Awaited<ReturnType<typeof launchStage3dBrowser>> | null } = { b: null };
+  const assetCfg = assetClientConfigFromEnv();
+  const library = libDir && vision ? new AssetLibrary({
+    store: { get: async (k) => libRows[k] ?? null, save: async (r) => { libRows[r.key] = { ...r, updated_at: new Date() }; fs.writeFileSync(path.join(libDir, 'concepts.json'), JSON.stringify(libRows, null, 1)); } },
+    search: assetCfg ? modalAssetSearch(assetCfg) : null, vision,
+    shot: async (html, size) => puppeteerShot(libBrowserRef.b ??= await launchStage3dBrowser(), html, size),
+    dir: path.join(libDir, 'meshes'), threeJs: threeSource(), modelsJs: runtimeSource('models.js'), logger, jobId: 'golden',
+  }) : undefined;
   const t0 = Date.now();
   let outcomes: Stage3dOutcome[];
   try {
-    outcomes = await directStage3dScenes(golden, { jobId: 'golden', call, classifierModel: classifier, writerModel: writer, vision, checker, logger, concurrency: 4 });
+    outcomes = await directStage3dScenes(golden, { jobId: 'golden', call, classifierModel: classifier, writerModel: writer, vision, checker, logger, concurrency: 4, library });
   } finally {
     await checker.close();
+    await libBrowserRef.b?.close();
   }
   const wall = (Date.now() - t0) / 1000;
 
@@ -186,7 +201,13 @@ async function main(): Promise<void> {
     if (!o.spec) continue;
     const g = golden.find((x) => x.scene_order === o.scene_order)!;
     const { words, duration } = fakeWordTimings(g.narration);
-    const html = buildStage3dTemplate(o.spec, buildTimeline(o.spec, words, duration), { brand: BRAND, images: resolveImages(o.spec, null) });
+    const models: Record<string, unknown> = {};
+    for (const p of o.spec.pieces) {
+      const key = p.prop?.startsWith('m:') ? p.prop.slice(2) : null;
+      const row = key ? libRows[key] : null;
+      if (key && row?.mesh_path && fs.existsSync(row.mesh_path)) models[key] = JSON.parse(fs.readFileSync(row.mesh_path, 'utf8'));
+    }
+    const html = buildStage3dTemplate(o.spec, buildTimeline(o.spec, words, duration), { brand: BRAND, images: resolveImages(o.spec, null), models });
     const file = `${String(o.scene_order).padStart(2, '0')}-${o.mode}.html`;
     fs.writeFileSync(path.join(outDir, file), html);
     index.push({ id: file.replace('.html', ''), duration, file });

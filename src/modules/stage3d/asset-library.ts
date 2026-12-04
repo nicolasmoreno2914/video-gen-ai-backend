@@ -298,13 +298,25 @@ export class AssetLibrary {
   }
 }
 
-/** Miniatura con Puppeteer (navegador compartido). */
-export async function puppeteerShot(browser: Browser, html: string, size: { width: number; height: number }): Promise<string> {
+const shotQueue = new WeakMap<Browser, Promise<unknown>>();
+
+/**
+ * Miniatura con Puppeteer (navegador compartido). Las capturas van de a una por navegador: sin GPU (servidor),
+ * capturar varias páginas a la vez se traba (Page.captureScreenshot timed out), igual que los mosaicos.
+ */
+export function puppeteerShot(browser: Browser, html: string, size: { width: number; height: number }): Promise<string> {
+  const turn = (shotQueue.get(browser) ?? Promise.resolve()).then(() => shotNow(browser, html, size));
+  shotQueue.set(browser, turn.catch(() => undefined));
+  return turn;
+}
+
+async function shotNow(browser: Browser, html: string, size: { width: number; height: number }): Promise<string> {
   const page = await browser.newPage();
   try {
     await page.setViewport({ ...size, deviceScaleFactor: 1 });
     await page.setContent(html, { waitUntil: 'load', timeout: 30000 });
     await page.waitForFunction('window.__done === true || !document.querySelector("canvas")', { timeout: 20000 }).catch(() => undefined);
+    await page.bringToFront();
     return (await page.screenshot({ type: 'jpeg', quality: 80, encoding: 'base64', clip: { x: 0, y: 0, ...size } })) as string;
   } finally {
     await page.close().catch(() => undefined);
