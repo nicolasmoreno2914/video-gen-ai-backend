@@ -61,8 +61,12 @@ REGLAS:
    laboral. "classroom" para explicaciones abstractas (conceptos, normas, pasos de algo que no es un lugar).
 3. Varía: no uses el mismo escenario con el mismo patrón en tres escenas seguidas.
 4. "scene_image": true si una imagen ilustrativa de la escena ayudaría (va en una tarjeta grande); false si no.
+5. "entities": de 1 a 4 cosas CONCRETAS que la narración nombra y que se pueden mostrar, con las palabras de la
+   narración (p. ej. "corazón", "arterias", "tensiómetro"). Nada que la narración no nombre.
+6. NUNCA elijas un escenario por metáfora: el corazón no es un pozo, la sangre no es petróleo. El cuerpo humano, la salud
+   y los conceptos van en "classroom" (o "office" si es una situación de trabajo).
 Responde SOLO JSON: {"scenes": [{"scene_order": 2, "stage": "classroom", "pattern": "steps", "idea": "qué se ve, en una frase",
-"scene_image": true}, {"scene_order": 3, "classic": true, "reason": "..."}]}`;
+"scene_image": true, "entities": ["tensiómetro", "brazo"]}, {"scene_order": 3, "classic": true, "reason": "..."}]}`;
 }
 
 let examples = '';
@@ -135,6 +139,9 @@ REGLAS:
    deben ser EXACTAMENTE de la lista del escenario elegido. En la oficina, desk y
    chair están juntos: no pongas etiquetas o números en los dos.
 8. Hoja de cálculo: fill empieza en la fila 2, así que con N filas el total va en la fila N + 2 (4 filas → "B6").
+9. Muestra LITERALMENTE lo que te piden en MUESTRA. NUNCA uses un objeto como metáfora de otra cosa (un balancín no es
+   un corazón). Un objeto (prop) solo si la narración lo nombra; si lo que se nombra no está en la lista de objetos
+   del escenario, usa una TARJETA con su ilustración (si existe) y su nombre.
 
 EJEMPLOS:
 ${exampleBlock()}

@@ -4,6 +4,7 @@ import { findAsset, suggestAssets } from '../slides/motion/assets';
 import { PATTERN_DEFS, PatternId, PATTERNS } from './library/patterns';
 import { STAGES, StageId } from './library/stages';
 import { checkStage3dNumbers } from './numbers';
+import { checkLiteralProps, cleanEntities, entityQuestions, narrationFitsWorld } from './literal';
 import { repairStage3dRaw } from './repair';
 import { autoFixLayout } from './layout-fix';
 import { Stage3dChecker } from './preview';
@@ -80,6 +81,8 @@ interface Pick {
   pattern: PatternId;
   idea: string;
   sceneImage: boolean;
+  /** Lo que la narración nombra y se puede mostrar (literal, en español). */
+  entities: string[];
 }
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -149,13 +152,18 @@ export async function directStage3dScenes(scenes: Stage3dSceneInput[], opts: Sta
         outcomes.get(s.scene_order)!.problems.push(`el director la dejó classic: ${String(c.reason ?? '')}`);
         continue;
       }
-      const stage = (STAGES as readonly string[]).includes(String(c?.stage)) ? (c!.stage as StageId) : 'classroom';
+      let stage = (STAGES as readonly string[]).includes(String(c?.stage)) ? (c!.stage as StageId) : 'classroom';
+      // El mundo es para lugares y procesos reales que la narración nombra, nunca una metáfora
+      if (stage === 'world' && !narrationFitsWorld(s.narration)) {
+        logger.log(`[Stage3dDirector] [${jobId}] Escena ${s.scene_order}: world → classroom (la narración no habla de un lugar)`);
+        stage = 'classroom';
+      }
       const pattern = (PATTERNS as readonly string[]).includes(String(c?.pattern)) ? (c!.pattern as PatternId) : 'steps';
-      picks.push({ scene: s, stage, pattern, idea: String(c?.idea ?? ''), sceneImage: c?.scene_image === true });
+      picks.push({ scene: s, stage, pattern, idea: String(c?.idea ?? ''), sceneImage: c?.scene_image === true, entities: cleanEntities(c?.entities) });
     }
   } catch (err) {
     logger.warn(`[Stage3dDirector] [${jobId}] Elección omitida (${msg(err)}); se usa aula + pasos`);
-    picks = candidates.map((s) => ({ scene: s, stage: 'classroom', pattern: 'steps', idea: '', sceneImage: false }));
+    picks = candidates.map((s) => ({ scene: s, stage: 'classroom', pattern: 'steps', idea: '', sceneImage: false, entities: [] }));
   }
   picks = enforceVariety(picks);
 
@@ -172,6 +180,7 @@ export async function directStage3dScenes(scenes: Stage3dSceneInput[], opts: Sta
         const raw = await opts.call([
           { role: 'system', content: stage3dSpecPrompt() },
           { role: 'user', content: `ESCENARIO: ${p.stage}\nPATRÓN: ${p.pattern} (${PATTERN_DEFS[p.pattern].use})\nIDEA: ${p.idea}\n` +
+            (p.entities.length ? `MUESTRA (lo que la narración nombra): ${p.entities.join('; ')}\n` : '') +
             `IMAGEN DE LA ESCENA: ${p.sceneImage ? 'disponible (usa "scene_image" en una tarjeta)' : 'no hay'}\n` +
             `TÍTULO: ${p.scene.title}\nNARRACIÓN:\n${narration}${feedback}` },
         ], 'stage3d_spec', opts.writerModel);
@@ -181,6 +190,7 @@ export async function directStage3dScenes(scenes: Stage3dSceneInput[], opts: Sta
         fixImages(raw, p.sceneImage);
         const parsed = resolveStage3dSpec(raw, narration);
         checkStage3dNumbers(parsed, narration);
+        checkLiteralProps(parsed, narration);
         // Distribución: lo que se pueda acomodar en código (piezas flotantes encimadas o fuera de
         // cuadro) se acomoda; lo demás vuelve a la IA
         const fixed = await autoFixLayout(parsed, narration, opts.checker);
@@ -193,7 +203,7 @@ export async function directStage3dScenes(scenes: Stage3dSceneInput[], opts: Sta
         const mosaic = opts.vision ? (await opts.checker.check(spec, narration, { mosaic: true })).mosaic : null;
         // (Sin mosaico —falló la captura— se acepta sin revisión visual: ya pasó la distribución)
         if (opts.vision && mosaic) {
-          const verdict = await opts.vision(mosaic, `${VISION_PROMPT}\n\nTÍTULO: ${p.scene.title}\nNARRACIÓN: ${narration}`)
+          const verdict = await opts.vision(mosaic, `${VISION_PROMPT}\n\nTÍTULO: ${p.scene.title}\nNARRACIÓN: ${narration}${entityQuestions(p.entities)}`)
             .catch((err: unknown) => {
               // Si la API de visión falla, se acepta: ya pasó las demás revisiones
               logger.warn(`[Stage3dDirector] [${jobId}] Revisión visual omitida: ${msg(err)}`);
