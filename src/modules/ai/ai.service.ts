@@ -16,6 +16,9 @@ import { GoogleProvidersConfig, ProviderChoice } from '../google/google-config';
 import { GoogleChatMessage, GoogleVertexClient, isGoogleTruncation, isNonRetryableGoogleError } from '../google/google-vertex.client';
 import { logGoogleUsage } from '../google/google-usage';
 
+/** Tope del presupuesto de respuesta del guion al subirlo tras un MAX_TOKENS de Gemini (sin contar la reserva de razonamiento). */
+const SCRIPT_MAX_TOKENS_CAP = 30000;
+
 type ChatParams = OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming;
 /** Lo que ai.service lee de una respuesta de chat (igual para OpenAI y para el adaptador de Gemini). */
 interface ChatResult {
@@ -836,15 +839,15 @@ ${numberedParagraphs(job.content_txt)}`;
     try {
       response = await ask(600);
     } catch (err: unknown) {
-      // Gemini: si el razonamiento se come el presupuesto, se reintenta UNA vez con más; si vuelve a cortarse, la
-      // escena NO se acepta sin revisar (el director la descarta y queda como estaba)
+      // Gemini: si el razonamiento se come el presupuesto, se reintenta UNA vez con más. Si vuelve a cortarse, la
+      // revisión visual se trata como NO DISPONIBLE (lanza): el director conserva la escena con una advertencia,
+      // igual que ante cualquier otro fallo de la API de visión; no se regenera la animación por un veredicto que no hubo
       if (!isGoogleTruncation(err)) throw err;
       try {
         response = await ask(2400);
       } catch (err2: unknown) {
         if (!isGoogleTruncation(err2)) throw err2;
-        this.logger.warn(`[AiService] [${job.id}] Revisión visual cortada dos veces (MAX_TOKENS): la escena no se acepta sin revisar`);
-        return { ok: false, problems: ['revisión visual incompleta (respuesta cortada)'] };
+        throw new Error('revisión visual no disponible: respuesta cortada dos veces (MAX_TOKENS)');
       }
     }
     await this.logChatUsage(job.id, job.institution_id, 'motion_vision', response.model ?? model, response.usage, response.provider);
@@ -1101,6 +1104,9 @@ Responde SOLO con el JSON completo corregido.`;
     institutionId?: string | null,
   ): Promise<GeneratedScript> {
     let lastError: Error | null = null;
+    // Gemini: si la respuesta se corta (MAX_TOKENS), el siguiente intento pide ×1,5 de presupuesto (tope
+    // SCRIPT_MAX_TOKENS_CAP) en vez de repetir el mismo. Con OpenAI nunca cambia (16000, como hoy).
+    let maxTokens = 16000;
 
     for (let attempt = 1; attempt <= 3; attempt++) {
       try {
@@ -1108,7 +1114,7 @@ Responde SOLO con el JSON completo corregido.`;
           model: this.model,
           messages,
           temperature: attempt === 1 ? 0.7 : 0.3,
-          max_tokens: 16000,
+          max_tokens: maxTokens,
           response_format: { type: 'json_object' },
         }, { jobId, institutionId, operation });
 
@@ -1123,6 +1129,7 @@ Responde SOLO con el JSON completo corregido.`;
         this.logger.warn(`[AiService] [${jobId}] ${operation} intento ${attempt}/3: ${lastError.message}`);
         // Google 400/403/config rota: no se reintenta (falla visible, nunca se cambia a OpenAI)
         if (isNonRetryableGoogleError(err)) break;
+        if (isGoogleTruncation(err)) maxTokens = Math.min(Math.round(maxTokens * 1.5), SCRIPT_MAX_TOKENS_CAP);
         if (attempt < 3) await this.sleep(2000);
       }
     }

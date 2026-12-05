@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import OpenAI from 'openai';
 import * as fs from 'fs';
+import { createHash } from 'crypto';
 import pLimit from 'p-limit';
 import { AppConfig } from '../../config/configuration';
 import { VideoJob } from '../database/entities/video-job.entity';
@@ -20,6 +21,7 @@ import {
 } from './audio-windows';
 
 const STT_MODEL = 'whisper-1';
+const STT_WINDOW_CACHE_MAX = 500;
 
 /**
  * Obtiene los tiempos por palabra de la narración de cada escena (Whisper) y los guarda
@@ -36,6 +38,12 @@ export class AudioAlignmentService {
   private readonly provider: ProviderChoice;
   private readonly googleCfg: GoogleProvidersConfig | null;
   private readonly google: GoogleVertexClient | null;
+  /**
+   * Resultados de Google STT por ventana (hash del audio + modelo/idioma/ubicación). Si la alineación del pipeline
+   * falló a mitad de escena y el renderer la reintenta, las ventanas que ya salieron bien no se vuelven a pagar.
+   * En memoria del proceso (el pipeline y el render corren en el mismo worker); acotada.
+   */
+  private readonly sttWindowCache = new Map<string, Array<{ text: string; start: number; end: number }>>();
 
   constructor(
     private readonly configService: ConfigService<AppConfig>,
@@ -158,6 +166,12 @@ export class AudioAlignmentService {
   ): Promise<Array<{ text: string; start: number; end: number }> | null> {
     const cfg = this.googleCfg!;
     const label = `escena ${scene.scene_order}${total > 1 ? ` ventana ${index}/${total}` : ''}`;
+    const key = `${createHash('sha1').update(audio).digest('hex')}|${cfg.sttModel}|${cfg.sttLanguage}|${cfg.sttLocation}`;
+    const cached = this.sttWindowCache.get(key);
+    if (cached) {
+      this.logger.log(`[AudioAlignment] [${job.id}] Google STT ${label}: ya alineada antes, se reutiliza (sin costo)`);
+      return cached;
+    }
     for (let attempt = 1; attempt <= 3; attempt++) {
       try {
         const res = await this.google!.recognizeWords({
@@ -175,6 +189,10 @@ export class AudioAlignmentService {
               metadata: { audio_seconds: u.billedSeconds || seconds, scene_order: scene.scene_order, window: index, windows: total },
             }),
         });
+        if (this.sttWindowCache.size >= STT_WINDOW_CACHE_MAX) {
+          this.sttWindowCache.delete(this.sttWindowCache.keys().next().value as string);
+        }
+        this.sttWindowCache.set(key, res.words);
         return res.words;
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);

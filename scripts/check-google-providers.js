@@ -76,6 +76,10 @@ function png(width, height) {
   ]);
 }
 
+function pcmSilence(seconds, rate = 24000) {
+  return Buffer.alloc(Math.round(seconds * rate) * 2);
+}
+
 function pcmSine(seconds, rate = 24000) {
   const n = Math.round(seconds * rate);
   const buf = Buffer.alloc(n * 2);
@@ -134,6 +138,7 @@ const fake = {
     this.textFinish = [];
     this.sttWords = null;
     this.sttSeconds = [];
+    this.sttFault = null;
     this.textReply = () => '{"app": null}';
     this.imageReply = () => ({ mimeType: 'image/png', data: PNG_16_9 });
     this.audioReply = () => ({ mimeType: 'audio/L16;codec=pcm;rate=24000', data: PCM });
@@ -182,6 +187,8 @@ const server = http.createServer((req, res) => {
       } catch { /* audio ilegible */ }
       fake.sttSeconds.push(secs);
       if (!(secs > 0)) return send(400, { error: { status: 'INVALID_ARGUMENT', message: 'audio ilegible' } });
+      const sf = fake.sttFault && fake.sttFault(secs);
+      if (sf) return send(sf, { error: { status: 'UNAVAILABLE', message: `falla simulada ${sf}` } });
       if (secs > 60) return send(400, { error: { status: 'INVALID_ARGUMENT', message: 'Audio can be of a maximum of 60 seconds' } });
       const words = fake.sttWords || [
         { word: 'mundo', startOffset: '0.600s', endOffset: '1.100s' },
@@ -201,7 +208,7 @@ const server = http.createServer((req, res) => {
       });
     }
     if (modalities.includes('AUDIO')) {
-      const a = fake.audioReply();
+      const a = fake.audioReply(json);
       return send(200, {
         candidates: [{ content: { parts: [{ inlineData: { mimeType: a.mimeType, data: a.data.toString('base64') } }] }, finishReason: a.finishReason || 'STOP' }],
         usageMetadata: { promptTokenCount: 20, candidatesTokenCount: 900 },
@@ -395,8 +402,27 @@ async function main() {
       vr[1].body.generationConfig.maxOutputTokens > vr[0].body.generationConfig.maxOutputTokens, vr.map((r) => r.body.generationConfig.maxOutputTokens));
     fake.reset();
     fake.textFinish = ['MAX_TOKENS', 'MAX_TOKENS'];
-    const v2 = await svc.visionCall(JOB, Buffer.from('jpeg').toString('base64'), 'Revisa');
-    check('visión: cortada dos veces → ok=false (no se acepta sin revisar)', v2.ok === false && Array.isArray(v2.problems) && v2.problems.length === 1, v2);
+    const v2 = await rejects(() => svc.visionCall(JOB, Buffer.from('jpeg').toString('base64'), 'Revisa'));
+    check('visión: cortada dos veces → «revisión no disponible» (lanza; el director conserva la escena, no regenera)',
+      v2 && /no disponible/.test(v2.message), String(v2));
+    // Guion: MAX_TOKENS → el siguiente intento pide ×1,5 (tope 36000 + reserva)
+    fake.reset();
+    fake.textReply = validScript;
+    fake.textFinish = ['MAX_TOKENS', 'STOP'];
+    await svc.callGptWithRetry(JOB.id, [{ role: 'user', content: 'x' }], 'generate_script', null);
+    const bud = googleReqs('generate').map((r) => r.body.generationConfig.maxOutputTokens);
+    check('guion: tras MAX_TOKENS sube el presupuesto (16000→24000 + reserva)', JSON.stringify(bud) === JSON.stringify([20096, 28096]), bud);
+    fake.reset();
+    fake.textFinish = ['MAX_TOKENS', 'MAX_TOKENS', 'MAX_TOKENS'];
+    await rejects(() => svc.callGptWithRetry(JOB.id, [{ role: 'user', content: 'x' }], 'generate_script', null));
+    const bud3 = googleReqs('generate').map((r) => r.body.generationConfig.maxOutputTokens);
+    check('guion: presupuesto ×1,5 con tope (16000, 24000, 30000 + reserva)', JSON.stringify(bud3) === JSON.stringify([20096, 28096, 34096]), bud3);
+    fake.reset();
+    fake.textReply = () => 'no json';
+    fake.textFinish = ['STOP', 'STOP', 'STOP'];
+    await rejects(() => svc.callGptWithRetry(JOB.id, [{ role: 'user', content: 'x' }], 'generate_script', null));
+    const budJ = googleReqs('generate').map((r) => r.body.generationConfig.maxOutputTokens);
+    check('guion: JSON inválido (sin corte) no sube el presupuesto', budJ.every((b) => b === 20096), budJ);
     // Mensajes de asistente: se mapean a «model», nunca se descartan
     fake.reset();
     await svc.google.generateText({ model: 'gemini-3.8-flash', messages: [
@@ -537,15 +563,54 @@ async function main() {
     const zbe = ube && zcr(ube.audio_url);
     check('voz: mimeType big-endian respetado (≈ 440 cruces/s)', zbe && zbe > 380 && zbe < 520, zbe);
 
-    // Audio demasiado corto para el texto (30 palabras en 1,5 s) → NO se marca listo; el uso sí se registra
+    // Audio siempre demasiado corto para el texto (30 palabras en 1,5 s): 3 intentos del fragmento y en el último se
+    // acepta con advertencia («reparar, no rechazar»); los 3 cobros quedan registrados
     fake.reset();
     videos.updates.length = 0;
     videos.logs.length = 0;
-    const longText = Array.from({ length: 30 }, (_, i) => `palabra${i}`).join(' ');
+    const words = (n, p = 'palabra') => Array.from({ length: n }, (_, i) => `${p}${i}`).join(' ');
+    const longText = words(30);
     const vShort = await rejects(() => svc.regenerateScenesAudio(JOB, [scene(6, { narration: longText })]));
-    check('voz: audio corto vs texto → falla tras 3 intentos, escena no lista', vShort && !videos.updates.some((u) => u.id === 'scene-6') &&
+    check('voz: fuera de banda 3 veces → se acepta en el último intento (el job no cae)', !vShort && videos.updates.some((u) => u.id === 'scene-6') &&
       googleReqs().length === 3, String(vShort));
-    check('voz: los 3 cobros del audio descartado quedan registrados', videos.logs.filter((l) => l.metadata.google_kind === 'tts').length === 3);
+    check('voz: los 3 cobros quedan registrados', videos.logs.filter((l) => l.metadata.google_kind === 'tts').length === 3);
+    // 12 palabras con 25 s de silencio interno: crudo 0,43 pal/s, recortado ≈ 3 pal/s → se mide recortado → 1 sola petición
+    fake.reset();
+    fake.audioReply = () => ({ mimeType: 'audio/L16;codec=pcm;rate=24000', data: Buffer.concat([pcmSine(1.5), pcmSilence(25), pcmSine(1.5)]) });
+    await svc.regenerateScenesAudio(JOB, [scene(9, { narration: words(12) })]);
+    const u9 = videos.updates.find((u) => u.id === 'scene-9');
+    check('voz: banda medida tras recortar silencios (1 sola petición)', googleReqs().length === 1 && u9 && u9.duration_seconds < 6, u9 && u9.duration_seconds);
+    // 8 palabras con 1,5 s de voz + 12 s de silencio final: < 10 palabras → el piso no aplica → 1 sola petición
+    fake.reset();
+    fake.audioReply = () => ({ mimeType: 'audio/L16;codec=pcm;rate=24000', data: Buffer.concat([pcmSine(1.5), pcmSilence(0.5), pcmSine(1.5), pcmSilence(12)]) });
+    await svc.regenerateScenesAudio(JOB, [scene(10, { narration: words(8) })]);
+    check('voz: fragmento < 10 palabras sin piso (1 sola petición)', googleReqs().length === 1 && videos.updates.some((u) => u.id === 'scene-10'));
+    fake.reset();
+    fake.audioReply = () => ({ mimeType: 'audio/L16;codec=pcm;rate=24000', data: pcmSine(20) });
+    await svc.regenerateScenesAudio(JOB, [scene(16, { narration: words(8) })]);
+    check('voz: 8 palabras en 20 s de voz (0,4 pal/s) → sin piso, 1 sola petición', googleReqs().length === 1);
+    fake.reset();
+    fake.audioReply = () => ({ mimeType: 'audio/L16;codec=pcm;rate=24000', data: pcmSine(15) });
+    await svc.regenerateScenesAudio(JOB, [scene(17, { narration: words(12) })]);
+    check('voz: 12 palabras en 15 s (0,8 pal/s) dentro del piso 0,6 → 1 sola petición', googleReqs().length === 1);
+    // Dos fragmentos ([PAUSA]); solo el segundo sale corto la primera vez → se repite SOLO ese (3 peticiones, no 4)
+    fake.reset();
+    let betaCalls = 0;
+    fake.audioReply = (json) => {
+      const txt = json.contents[0].parts[0].text;
+      const bad = txt.startsWith('beta') && ++betaCalls === 1;
+      return { mimeType: 'audio/L16;codec=pcm;rate=24000', data: bad ? pcmSine(0.5) : pcmSine(4) };
+    };
+    await svc.regenerateScenesAudio(JOB, [scene(14, { narration: `${words(12, 'alfa')} [PAUSA] ${words(12, 'beta')}` })]);
+    const fragTexts = googleReqs().map((r) => r.body.contents[0].parts[0].text.slice(0, 4));
+    check('voz: se reintenta solo el fragmento malo (alfa ×1, beta ×2)', JSON.stringify(fragTexts) === JSON.stringify(['alfa', 'beta', 'beta']) &&
+      videos.updates.some((u) => u.id === 'scene-14'), fragTexts);
+    // Audio vacío del proveedor → falla visible tras 3 intentos (no se acepta)
+    fake.reset();
+    fake.audioReply = () => ({ mimeType: 'audio/L16;codec=pcm;rate=24000', data: Buffer.alloc(0) });
+    const vEmpty = await rejects(() => svc.regenerateScenesAudio(JOB, [scene(15, { narration: words(12) })]));
+    check('voz: audio vacío → falla visible tras 3 intentos', vEmpty && googleReqs().length === 3 && !videos.updates.some((u) => u.id === 'scene-15'),
+      String(vEmpty));
     // Mismo texto con audio de duración coherente (12 s) → listo
     fake.reset();
     fake.audioReply = () => ({ mimeType: 'audio/L16;codec=pcm;rate=24000', data: pcmSine(12) });
@@ -610,14 +675,31 @@ async function main() {
       plan[0].start === 0 && plan[2].end === 130 && plan[1].start === plan[0].end, plan);
 
     fake.reset();
+    svc.sttWindowCache.clear();
     fake.faults = [503];
     const s1 = [scene(5, { audio_url: audioFile, duration_seconds: 1.5 })];
     await svc.alignScenes(JOB, s1);
     check('stt: 503 reintentable → segunda petición exitosa', googleReqs('stt').length === 2 && s1[0].word_timings?.length === 2);
     fake.reset();
+    svc.sttWindowCache.clear();
     fake.faults = [403];
     const s403 = await rejects(() => svc.alignScenes(JOB, [scene(6, { audio_url: audioFile, duration_seconds: 1.5 })]));
     check('stt: 403 no reintentable → falla visible', s403 && /no reintentable/.test(s403.message) && googleReqs('stt').length === 1, String(s403));
+
+    // Ventana 2 falla 3 veces en el pipeline → escena sin tiempos; el renderer reintenta y NO vuelve a pagar la ventana 1
+    svc.sttWindowCache.clear();
+    fake.reset();
+    let w2fails = 0;
+    fake.sttFault = (secs) => (secs < 35 && w2fails++ < 3 ? 503 : null);
+    const partial = scene(21, { audio_url: longFile, duration_seconds: null, narration: 'x' });
+    await svc.alignScenes(JOB, [partial]);
+    check('stt caché: pipeline sin tiempos tras agotar la ventana 2', !partial.word_timings?.length && googleReqs('stt').length === 4, googleReqs('stt').length);
+    fake.reset();
+    const rcfgC = configuration();
+    const rC = new RendererService({ get: (k) => rcfgC[k] }, svc);
+    await rC.ensureWordTimings(JOB, [partial]);
+    check('stt caché: el renderer solo paga la ventana que faltaba (1 petición)', googleReqs('stt').length === 1 && partial.word_timings?.length === 4 && partial.word_timings[2].start > 40,
+      { reqs: googleReqs('stt').length, wt: partial.word_timings });
   }
 
   // ─── 5b. Renderer con STT=google (videos classic sin slides animados) ──────
@@ -648,6 +730,7 @@ async function main() {
     check('renderer: render() pide los tiempos primero', eRender && eRender.message === 'centinela-alineación', String(eRender));
     // 403 de Google en el renderer → falla visible
     fake.reset();
+    align.sttWindowCache.clear();
     fake.faults = [403];
     const sc2 = scene(31, { audio_url: audioFile, duration_seconds: 1.5, narration: 'Hola mundo.' });
     const eR403 = await rejects(() => r.ensureWordTimings(JOB, [sc2]));

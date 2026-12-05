@@ -19,23 +19,28 @@ import { GoogleProvidersConfig, ProviderChoice } from '../google/google-config';
 import { GoogleVertexClient, isNonRetryableGoogleError } from '../google/google-vertex.client';
 import { logGoogleUsage } from '../google/google-usage';
 
-// Voz Google: banda de palabras por segundo admitida para un fragmento (español narrado ≈ 2–3 pal/s). Fuera de la
-// banda el audio no corresponde al texto (cortado o alucinado) y NO se marca listo: se reintenta.
-export const TTS_MIN_WORDS_PER_SECOND = 1.0;
+// Voz Google: banda de palabras por segundo de un fragmento, medida DESPUÉS de recortar silencios (los mismos recortes
+// que capInternalSilences: cola final y silencios internos largos), sobre el audio que de verdad se usa.
+// - Techo (audio demasiado corto = cortado): desde 6 palabras.
+// - Piso (audio demasiado largo = alucinado/relleno): solo desde 10 palabras y con margen amplio (0,6 pal/s).
+// Fuera de banda se reintenta SOLO ese fragmento; en el último intento el audio se acepta con advertencia
+// («reparar, no rechazar»). Un error del proveedor o un audio vacío sí fallan visibles.
+export const TTS_MIN_WORDS_PER_SECOND = 0.6;
 export const TTS_MAX_WORDS_PER_SECOND = 4.5;
-/** Con menos palabras la medida no es confiable (un «Hola.» puede durar lo que quiera). */
-const TTS_LENGTH_CHECK_MIN_WORDS = 6;
+/** Con menos palabras el techo no es confiable (un «Hola.» puede durar lo que quiera). */
+const TTS_CEILING_MIN_WORDS = 6;
+/** El piso solo se aplica a fragmentos con al menos esta cantidad de palabras. */
+const TTS_FLOOR_MIN_WORDS = 10;
 
-export function checkSpeechLength(text: string, seconds: number, sceneOrder: number): void {
+/** Problema de duración del fragmento (texto) o null si está dentro de la banda. */
+export function speechLengthProblem(text: string, seconds: number): string | null {
   const words = text.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
-  if (words < TTS_LENGTH_CHECK_MIN_WORDS) return;
+  if (words < TTS_CEILING_MIN_WORDS) return null;
   const wps = words / Math.max(seconds, 0.01);
-  if (wps > TTS_MAX_WORDS_PER_SECOND || wps < TTS_MIN_WORDS_PER_SECOND) {
-    throw new Error(
-      `audio de Google incoherente con el texto en escena ${sceneOrder}: ${words} palabras en ${seconds.toFixed(1)} s ` +
-      `(${wps.toFixed(1)} pal/s, banda ${TTS_MIN_WORDS_PER_SECOND}–${TTS_MAX_WORDS_PER_SECOND})`,
-    );
-  }
+  const tooFast = wps > TTS_MAX_WORDS_PER_SECOND;
+  const tooSlow = words >= TTS_FLOOR_MIN_WORDS && wps < TTS_MIN_WORDS_PER_SECOND;
+  if (!tooFast && !tooSlow) return null;
+  return `${words} palabras en ${seconds.toFixed(1)} s (${wps.toFixed(1)} pal/s, banda ${TTS_MIN_WORDS_PER_SECOND}–${TTS_MAX_WORDS_PER_SECOND})`;
 }
 
 /** Marca del guion que se convierte en silencio real. */
@@ -282,8 +287,8 @@ export class OpenAiTtsService {
 
   /**
    * Gemini TTS (un solo hablante): PCM L16 24 kHz → MP3 con el mismo ffmpeg, mismos recortes de silencio y misma
-   * pausa real para [PAUSA]; la duración se mide igual que con OpenAI. 429/5xx/red → 3 intentos (espera más larga
-   * en 429, como hoy); 400/403/config rota → lanza sin reintentar (falla visible).
+   * pausa real para [PAUSA]; la duración se mide igual que con OpenAI. Cada fragmento ([PAUSA]) se genera y valida
+   * por separado: un fragmento malo se reintenta solo (no se vuelve a pagar el resto de la escena).
    */
   private async generateSceneAudioGoogle(
     job: VideoJob,
@@ -299,65 +304,96 @@ export class OpenAiTtsService {
       throw new Error(`Voz Google: la escena ${scene.scene_order} no tiene narración`);
     }
 
+    const buffers: Buffer[] = [];
+    for (const [i, part] of parts.entries()) {
+      buffers.push(await this.synthesizeFragmentGoogle(job, scene, part, i + 1, parts.length, voice, model, `${outputPath}.f${i}`));
+    }
+    // Los fragmentos ya vienen recortados; unir con la pausa real igual que con OpenAI
+    if (buffers.length === 1) fs.writeFileSync(outputPath, buffers[0]);
+    else await this.joinWithSilence(buffers, outputPath, PAUSE_SECONDS);
+
+    const durationSeconds = await this.getAudioDuration(outputPath);
+    await this.videosService.updateScene(scene.id, {
+      audio_url: outputPath,
+      duration_seconds: durationSeconds,
+    });
+    this.logger.log(
+      `[OpenAiTtsService] [${job.id}] Escena ${scene.scene_order}: ` +
+      `${durationSeconds.toFixed(1)}s de audio (Google/${voice}, ${parts.length} fragmento(s), ${text.length} chars)`,
+    );
+  }
+
+  /**
+   * Un fragmento: hasta 3 intentos. 429/5xx/red/audio vacío o cortado → reintento (espera más larga en 429, como hoy);
+   * agotados → lanza (falla visible). 400/403/bloqueo/config rota → lanza sin reintentar. Duración fuera de banda
+   * (medida tras recortar silencios) → reintento de ESTE fragmento; en el último intento se acepta con advertencia.
+   * Devuelve el MP3 ya recortado.
+   */
+  private async synthesizeFragmentGoogle(
+    job: VideoJob,
+    scene: VideoScene,
+    part: string,
+    index: number,
+    total: number,
+    voice: string,
+    model: string,
+    tmpBase: string,
+  ): Promise<Buffer> {
+    const label = `escena ${scene.scene_order}${total > 1 ? ` fragmento ${index}/${total}` : ''}`;
+    let lastError = '';
     for (let attempt = 1; attempt <= 3; attempt++) {
+      let res;
       try {
-        const buffers: Buffer[] = [];
-        let inputTokens = 0;
-        let outputTokens = 0;
-        for (const part of parts) {
-          // El uso se registra apenas Google responde (aunque el audio luego se descarte por corto o cortado)
-          const res = await this.google!.synthesizeSpeech({
-            model, voice, text: part,
-            onUsage: (u) =>
-              logGoogleUsage(this.videosService, {
-                jobId: job.id,
-                institutionId: job.institution_id,
-                operation: 'tts',
-                kind: 'tts',
-                model,
-                inputUnits: u.inputTokens,
-                outputUnits: u.outputTokens,
-                unitType: 'tokens',
-                metadata: { characters: part.length, voice, scene_order: scene.scene_order, attempt },
-              }),
-          });
-          inputTokens += res.usage.inputTokens;
-          outputTokens += res.usage.outputTokens;
-          checkSpeechLength(part, res.pcm.length / 2 / res.sampleRate, scene.scene_order);
-          buffers.push(await this.pcmToMp3(res.pcm, res.sampleRate, res.bigEndian, `${outputPath}.pcm`));
-        }
-
-        if (buffers.length === 1) {
-          fs.writeFileSync(outputPath, buffers[0]);
-          await this.capInternalSilences(outputPath);
-        } else await this.joinWithSilence(buffers, outputPath, PAUSE_SECONDS);
-
-        const durationSeconds = await this.getAudioDuration(outputPath);
-        await this.videosService.updateScene(scene.id, {
-          audio_url: outputPath,
-          duration_seconds: durationSeconds,
+        // El uso se registra apenas Google responde (aunque el audio luego se descarte)
+        res = await this.google!.synthesizeSpeech({
+          model, voice, text: part,
+          onUsage: (u) =>
+            logGoogleUsage(this.videosService, {
+              jobId: job.id,
+              institutionId: job.institution_id,
+              operation: 'tts',
+              kind: 'tts',
+              model,
+              inputUnits: u.inputTokens,
+              outputUnits: u.outputTokens,
+              unitType: 'tokens',
+              metadata: { characters: part.length, voice, scene_order: scene.scene_order, fragment: index, attempt },
+            }),
         });
-        this.logger.log(
-          `[OpenAiTtsService] [${job.id}] Escena ${scene.scene_order}: ` +
-          `${durationSeconds.toFixed(1)}s de audio (Google/${voice}, ${inputTokens}+${outputTokens} tokens, ${text.length} chars)`,
-        );
-        return;
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);
         const status = (err as { status?: number | null })?.status ?? null;
         if (isNonRetryableGoogleError(err)) {
-          throw new Error(`Voz Google error en escena ${scene.scene_order} (no reintentable): ${msg}`);
+          throw new Error(`Voz Google error en ${label} (no reintentable): ${msg}`);
         }
-        this.logger.warn(
-          `[OpenAiTtsService] [${job.id}] Escena ${scene.scene_order} intento ${attempt}/3 [Google ${status ?? 'err'}]: ${msg}`,
-        );
+        lastError = msg;
+        this.logger.warn(`[OpenAiTtsService] [${job.id}] ${label} intento ${attempt}/3 [Google ${status ?? 'err'}]: ${msg}`);
         if (attempt < 3) await this.sleep((status === 429 ? 15000 : 3000) * attempt);
+        continue;
+      }
+
+      const mp3 = await this.pcmToMp3(res.pcm, res.sampleRate, res.bigEndian, tmpBase);
+      // Se mide sobre el audio recortado (mismo recorte que se usa al publicar)
+      const file = `${tmpBase}.trim.mp3`;
+      fs.writeFileSync(file, mp3);
+      try {
+        await this.capInternalSilences(file);
+        const trimmed = fs.readFileSync(file);
+        const seconds = await this.getAudioDuration(file);
+        const problem = speechLengthProblem(part, seconds);
+        if (!problem) return trimmed;
+        if (attempt === 3) {
+          this.logger.warn(
+            `[OpenAiTtsService] [${job.id}] ${label}: duración atípica tras 3 intentos (${problem}); se acepta el audio`,
+          );
+          return trimmed;
+        }
+        this.logger.warn(`[OpenAiTtsService] [${job.id}] ${label} intento ${attempt}/3: duración incoherente (${problem}), se repite este fragmento`);
+      } finally {
+        fs.rmSync(file, { force: true });
       }
     }
-
-    throw new Error(
-      `Voz Google: no se pudo generar audio para escena ${scene.scene_order} después de 3 intentos`,
-    );
+    throw new Error(`Voz Google: no se pudo generar audio para ${label} después de 3 intentos: ${lastError}`);
   }
 
   /** PCM L16 mono → MP3 128k (mismo bitrate que el resto del servicio). Orden de bytes según el mimeType. */

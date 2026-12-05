@@ -256,7 +256,8 @@ export async function directMotionScenes(script: GeneratedScript, opts: Director
           if (opts.vision) {
             const verdict = await opts.vision(snapshot, `${VISION_PROMPT}\n\nTÍTULO: ${scene.title}\nNARRACIÓN: ${scene.narration}\nPIEZAS:\n${describePieces(spec)}`)
               .catch((err: unknown) => {
-                // Si la revisión visual falla (API), se acepta la escena: ya pasó las demás revisiones
+                // Revisión visual NO disponible (error de la API, o respuesta de Gemini cortada dos veces por MAX_TOKENS):
+                // se conserva la escena con una advertencia (ya pasó las demás revisiones) y no se regenera la animación
                 logger.warn(`[MotionDirector] [${jobId}] Revisión visual omitida: ${err instanceof Error ? err.message : String(err)}`);
                 return { ok: true } as Record<string, unknown>;
               });
