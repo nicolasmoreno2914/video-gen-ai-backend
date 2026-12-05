@@ -11,9 +11,15 @@ import { priceStt } from '../costs/cost-config';
 import { GoogleProvidersConfig, ProviderChoice } from '../google/google-config';
 import { GoogleVertexClient, isNonRetryableGoogleError } from '../google/google-vertex.client';
 import { logGoogleUsage } from '../google/google-usage';
+import {
+  STT_WINDOW_MAX_SECONDS,
+  detectSilenceMidpoints,
+  extractWindowFlac,
+  planSttWindows,
+  probeDurationSeconds,
+} from './audio-windows';
 
 const STT_MODEL = 'whisper-1';
-const GOOGLE_STT_SYNC_MAX_SECONDS = 59;
 
 /**
  * Obtiene los tiempos por palabra de la narración de cada escena (Whisper) y los guarda
@@ -88,61 +94,94 @@ export class AudioAlignmentService {
     this.logger.log(`[AudioAlignment] [${job.id}] ${calls}/${pending.length} escenas alineadas`);
   }
 
-  /** Speech-to-Text v2 `recognize` (síncrono, ≤ 60 s de audio por escena) con enableWordTimeOffsets. */
+  /**
+   * Speech-to-Text v2 `recognize` con enableWordTimeOffsets. La duración se mide en el archivo (ffprobe); un audio de
+   * más de 55 s se parte en ventanas (cortando en silencios) y los tiempos se desplazan y unen. Cada respuesta se
+   * registra apenas Google la cobra.
+   */
   private async alignScenesGoogle(job: VideoJob, pending: VideoScene[]): Promise<void> {
     const cfg = this.googleCfg!;
     this.logger.log(`[AudioAlignment] [${job.id}] Alineando ${pending.length} escenas con Google STT (${cfg.sttModel})`);
-    let calls = 0;
+    let aligned = 0;
     await Promise.all(
       pending.map((scene) =>
         this.limit(async () => {
-          const result = await this.transcribeGoogle(job, scene);
-          if (!result) return;
-          calls += 1;
-          await logGoogleUsage(this.videosService, {
-            jobId: job.id,
-            institutionId: job.institution_id,
-            operation: 'audio_alignment',
-            kind: 'stt',
-            model: cfg.sttModel,
-            inputUnits: result.billedSeconds,
-            unitType: 'seconds',
-            metadata: { audio_seconds: result.billedSeconds, scene_order: scene.scene_order, words: result.words.length },
-          });
-          scene.word_timings = result.words;
-          await this.videosService.updateScene(scene.id, { word_timings: result.words });
+          const words = await this.transcribeGoogle(job, scene);
+          if (!words) return;
+          aligned += 1;
+          scene.word_timings = words;
+          await this.videosService.updateScene(scene.id, { word_timings: words });
         }),
       ),
     );
-    this.logger.log(`[AudioAlignment] [${job.id}] ${calls}/${pending.length} escenas alineadas (Google)`);
+    this.logger.log(`[AudioAlignment] [${job.id}] ${aligned}/${pending.length} escenas alineadas (Google)`);
   }
 
   private async transcribeGoogle(
     job: VideoJob,
     scene: VideoScene,
-  ): Promise<{ words: Array<{ text: string; start: number; end: number }>; billedSeconds: number } | null> {
-    const cfg = this.googleCfg!;
-    // `recognize` síncrono admite hasta 60 s: una escena más larga va sin tiempos (reparto uniforme), avisando
-    if ((scene.duration_seconds ?? 0) > GOOGLE_STT_SYNC_MAX_SECONDS) {
-      this.logger.warn(
-        `[AudioAlignment] [${job.id}] Escena ${scene.scene_order} dura ${scene.duration_seconds}s (> ${GOOGLE_STT_SYNC_MAX_SECONDS}s): ` +
-        'Google STT síncrono no la admite, se anima con reparto uniforme',
-      );
+  ): Promise<Array<{ text: string; start: number; end: number }> | null> {
+    const file = scene.audio_url!;
+    const duration = await probeDurationSeconds(file);
+    if (duration == null) {
+      this.logger.warn(`[AudioAlignment] [${job.id}] Escena ${scene.scene_order}: no se pudo medir el audio, sin tiempos (reparto uniforme)`);
       return null;
     }
-    const audio = fs.readFileSync(scene.audio_url!);
+    const windows = duration > STT_WINDOW_MAX_SECONDS
+      ? planSttWindows(duration, await detectSilenceMidpoints(file))
+      : [{ start: 0, end: duration }];
+    if (windows.length > 1) {
+      this.logger.log(
+        `[AudioAlignment] [${job.id}] Escena ${scene.scene_order}: ${duration.toFixed(1)} s → ${windows.length} ventanas ` +
+        `(${windows.map((w) => `${w.start.toFixed(1)}–${w.end.toFixed(1)}`).join(', ')})`,
+      );
+    }
+    const all: Array<{ text: string; start: number; end: number }> = [];
+    for (const [i, w] of windows.entries()) {
+      const audio = windows.length === 1 ? fs.readFileSync(file) : await extractWindowFlac(file, w.start, w.end - w.start);
+      const words = await this.recognizeWindow(job, scene, audio, w.end - w.start, i + 1, windows.length);
+      if (!words) return null;
+      all.push(...words.map((x) => ({ text: x.text, start: x.start + w.start, end: x.end + w.start })));
+    }
+    all.sort((a, b) => a.start - b.start || a.end - b.end);
+    return all;
+  }
+
+  /** Una llamada `recognize` (≤ 55 s) con 3 intentos ante 429/5xx/red; null si se agotan. */
+  private async recognizeWindow(
+    job: VideoJob,
+    scene: VideoScene,
+    audio: Buffer,
+    seconds: number,
+    index: number,
+    total: number,
+  ): Promise<Array<{ text: string; start: number; end: number }> | null> {
+    const cfg = this.googleCfg!;
+    const label = `escena ${scene.scene_order}${total > 1 ? ` ventana ${index}/${total}` : ''}`;
     for (let attempt = 1; attempt <= 3; attempt++) {
       try {
         const res = await this.google!.recognizeWords({
           audio, model: cfg.sttModel, location: cfg.sttLocation, language: cfg.sttLanguage,
+          onUsage: (u) =>
+            logGoogleUsage(this.videosService, {
+              jobId: job.id,
+              institutionId: job.institution_id,
+              operation: 'audio_alignment',
+              kind: 'stt',
+              model: cfg.sttModel,
+              // Sin duración facturada en la respuesta, se registra la duración real medida de la ventana
+              inputUnits: u.billedSeconds || seconds,
+              unitType: 'seconds',
+              metadata: { audio_seconds: u.billedSeconds || seconds, scene_order: scene.scene_order, window: index, windows: total },
+            }),
         });
-        return { words: res.words, billedSeconds: res.billedSeconds || (scene.duration_seconds ?? 0) };
+        return res.words;
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);
         if (isNonRetryableGoogleError(err)) {
-          throw new Error(`Google STT escena ${scene.scene_order} (no reintentable): ${msg}`);
+          throw new Error(`Google STT ${label} (no reintentable): ${msg}`);
         }
-        this.logger.warn(`[AudioAlignment] [${job.id}] Google STT escena ${scene.scene_order} intento ${attempt}/3: ${msg}`);
+        this.logger.warn(`[AudioAlignment] [${job.id}] Google STT ${label} intento ${attempt}/3: ${msg}`);
         if (attempt < 3) await this.sleep(2000 * attempt);
       }
     }

@@ -12,7 +12,12 @@ import { VideoScene } from '../database/entities/video-scene.entity';
 import { VideosService } from '../videos/videos.service';
 import { imageUsageFromResponse, priceChat, priceImage } from '../costs/cost-config';
 import { GoogleProvidersConfig, ProviderChoice } from '../google/google-config';
-import { GoogleVertexClient, isNonRetryableGoogleError } from '../google/google-vertex.client';
+import {
+  GoogleVertexClient,
+  isGoogleSafetyBlock,
+  isGoogleTruncation,
+  isNonRetryableGoogleError,
+} from '../google/google-vertex.client';
 import { logGoogleUsage } from '../google/google-usage';
 
 // Modelos que la API ya no acepta para generar: se reemplazan por el default vigente
@@ -284,8 +289,12 @@ export class DalleService {
 
   /**
    * Imagen con Nano Banana (Vertex): 16:9, regla «sin texto», PNG en base64 (la misma salida que gpt-image).
-   * 429/5xx/red → 3 intentos como hoy (luego null: la escena sigue sin imagen). 400/403/config rota → lanza
-   * (falla visible; nunca se cambia a OpenAI en silencio).
+   * - El uso se registra apenas Google responde (aunque luego la imagen se descarte).
+   * - 429/5xx/red → 3 intentos como hoy (luego null: la escena sigue sin imagen).
+   * - Bloqueo de seguridad (IMAGE_SAFETY/SAFETY…) → null para ESA escena con advertencia, igual que cuando la
+   *   moderación de OpenAI rechaza un prompt («reparar, no rechazar»): el video sigue.
+   * - 400/403/config rota → lanza (falla visible; nunca se cambia a OpenAI en silencio).
+   * - Si no viene en 16:9, se recorta al centro a 16:9 con ffmpeg.
    */
   private async generateGoogle(
     job: VideoJob,
@@ -294,60 +303,64 @@ export class DalleService {
     operation: string,
     sceneOrder: number | null,
   ): Promise<string | null> {
+    const where = `${operation}${sceneOrder != null ? ` escena ${sceneOrder}` : ''}`;
     for (let attempt = 1; attempt <= 3; attempt++) {
       try {
         const res = await this.google!.generateImage({
           model,
           prompt: `${prompt} ${GOOGLE_NO_TEXT_RULE}`,
           aspectRatio: GOOGLE_ASPECT_RATIO,
+          onUsage: (u) =>
+            logGoogleUsage(this.videosService, {
+              jobId: job.id,
+              institutionId: job.institution_id,
+              operation,
+              kind: 'image',
+              model,
+              inputUnits: u.inputTokens,
+              outputUnits: u.outputTokens,
+              unitType: 'tokens',
+              metadata: {
+                image_count: 1,
+                aspect_ratio: GOOGLE_ASPECT_RATIO,
+                ...(sceneOrder != null ? { scene_order: sceneOrder } : {}),
+              },
+            }),
         });
-        // El uso se registra apenas Google cobra, aunque luego la conversión falle
-        await logGoogleUsage(this.videosService, {
-          jobId: job.id,
-          institutionId: job.institution_id,
-          operation,
-          kind: 'image',
-          model,
-          inputUnits: res.usage.inputTokens,
-          outputUnits: res.usage.outputImageTokens,
-          unitType: 'tokens',
-          metadata: {
-            image_count: 1,
-            aspect_ratio: GOOGLE_ASPECT_RATIO,
-            mime_type: res.mimeType,
-            ...(sceneOrder != null ? { scene_order: sceneOrder } : {}),
-          },
-        });
-        const png = res.mimeType === 'image/png' ? res.data : await this.toPng(res.data);
-        const size = pngSize(png);
+        let png = res.mimeType === 'image/png' ? res.data : await this.ffmpegImage(res.data, []);
+        let size = pngSize(png);
         if (!size) throw new Error('la imagen de Google no se pudo convertir a PNG');
-        if (Math.abs(size.width / size.height - 16 / 9) > 0.03) {
-          this.logger.warn(
-            `[DalleService] [${job.id}] ${operation}${sceneOrder != null ? ` escena ${sceneOrder}` : ''}: ` +
-            `imagen ${size.width}x${size.height}, no es 16:9`,
-          );
+        if (Math.abs(size.width / size.height - 16 / 9) > 0.01) {
+          this.logger.warn(`[DalleService] [${job.id}] ${where}: imagen ${size.width}x${size.height}, se recorta a 16:9`);
+          png = await this.ffmpegImage(png, ['-vf', "crop='min(iw,trunc(ih*16/9/2)*2)':'min(ih,trunc(iw*9/16/2)*2)'"]);
+          size = pngSize(png);
+          if (!size || Math.abs(size.width / size.height - 16 / 9) > 0.01) {
+            throw new Error(`no se pudo llevar la imagen a 16:9 (${size?.width}x${size?.height})`);
+          }
         }
         return png.toString('base64');
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);
-        if (isNonRetryableGoogleError(err)) {
-          throw new Error(`Imágenes Google: ${operation}${sceneOrder != null ? ` escena ${sceneOrder}` : ''} (no reintentable): ${msg}`);
+        if (isGoogleSafetyBlock(err)) {
+          this.logger.warn(`[DalleService] [${job.id}] ${where}: Google bloqueó la imagen por seguridad (${msg}). Continuando sin imagen.`);
+          return null;
         }
-        this.logger.warn(
-          `[DalleService] [${job.id}] ${operation}${sceneOrder != null ? ` escena ${sceneOrder}` : ''} intento ${attempt}/3: ${msg}`,
-        );
+        if (isNonRetryableGoogleError(err)) {
+          throw new Error(`Imágenes Google: ${where} (no reintentable): ${msg}`);
+        }
+        this.logger.warn(`[DalleService] [${job.id}] ${where} intento ${attempt}/3: ${msg}`);
         if (attempt < 3) await this.sleep(2000);
       }
     }
     return null;
   }
 
-  /** JPEG/WebP → PNG con el ffmpeg del servidor. */
-  private toPng(data: Buffer): Promise<Buffer> {
+  /** Imagen → PNG con el ffmpeg del servidor (filtros opcionales, p. ej. recorte a 16:9). */
+  private ffmpegImage(data: Buffer, filters: string[]): Promise<Buffer> {
     return new Promise((resolve, reject) => {
       const proc = childProcess.execFile(
         'ffmpeg',
-        ['-loglevel', 'error', '-i', 'pipe:0', '-f', 'image2pipe', '-vcodec', 'png', 'pipe:1'],
+        ['-loglevel', 'error', '-i', 'pipe:0', ...filters, '-frames:v', '1', '-f', 'image2pipe', '-vcodec', 'png', 'pipe:1'],
         { encoding: 'buffer', maxBuffer: 64 * 1024 * 1024 },
         (err, stdout) => (err ? reject(err) : resolve(stdout as unknown as Buffer)),
       );
@@ -355,13 +368,18 @@ export class DalleService {
     });
   }
 
-  /** Verificación por visión con Gemini (mismo criterio y misma salida que con OpenAI). */
+  /**
+   * Verificación por visión con Gemini (mismo criterio y misma salida que con OpenAI). Si el razonamiento se come el
+   * presupuesto (MAX_TOKENS) se reintenta una vez con más; si vuelve a cortarse, la imagen NO se acepta sin revisar
+   * (ok=false → se regenera / la escena queda sin imagen, como cuando la verificación encuentra errores).
+   */
   private async verifyGoogle(job: VideoJob, b64: string, check: string, sceneOrder: number): Promise<VisionVerdict> {
     const model = this.googleCfg!.textModel;
-    try {
-      const res = await this.google!.generateText({
+    const ask = (maxOutputTokens: number) =>
+      this.google!.generateText({
         model,
         temperature: 0,
+        maxOutputTokens,
         json: true,
         messages: [
           { role: 'system', content: VISION_SYSTEM_PROMPT },
@@ -373,21 +391,40 @@ export class DalleService {
             ],
           },
         ],
+        onUsage: (u) =>
+          logGoogleUsage(this.videosService, {
+            jobId: job.id,
+            institutionId: job.institution_id,
+            operation: 'image_verification',
+            kind: 'text',
+            model: u.model,
+            inputUnits: u.inputTokens,
+            outputUnits: u.outputTokens,
+            unitType: 'tokens',
+            metadata: { scene_order: sceneOrder },
+          }),
       });
-      await logGoogleUsage(this.videosService, {
-        jobId: job.id,
-        institutionId: job.institution_id,
-        operation: 'image_verification',
-        kind: 'text',
-        model,
-        inputUnits: res.usage.inputTokens,
-        outputUnits: res.usage.outputTokens,
-        unitType: 'tokens',
-        metadata: { scene_order: sceneOrder },
-      });
+    try {
+      let res;
+      try {
+        res = await ask(600);
+      } catch (err: unknown) {
+        if (!isGoogleTruncation(err)) throw err;
+        try {
+          res = await ask(2400);
+        } catch (err2: unknown) {
+          if (!isGoogleTruncation(err2)) throw err2;
+          this.logger.warn(`[DalleService] [${job.id}] Verificación de escena ${sceneOrder} cortada dos veces: no se acepta sin revisar`);
+          return { ok: false, problems: 'la verificación no pudo completarse (respuesta cortada)' };
+        }
+      }
       const parsed = JSON.parse(res.text) as Partial<VisionVerdict>;
       return { ok: parsed.ok !== false, problems: String(parsed.problems ?? '') };
     } catch (err: unknown) {
+      if (isGoogleSafetyBlock(err)) {
+        this.logger.warn(`[DalleService] [${job.id}] Verificación de escena ${sceneOrder} bloqueada por seguridad: no se acepta la imagen`);
+        return { ok: false, problems: 'la verificación fue bloqueada por seguridad' };
+      }
       if (isNonRetryableGoogleError(err)) {
         throw new Error(`Verificación Google escena ${sceneOrder} (no reintentable): ${err instanceof Error ? err.message : String(err)}`);
       }

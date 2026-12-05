@@ -10,6 +10,20 @@
  *   429 / 5xx / red / timeout / respuesta ilegible → true (el servicio reintenta igual que hoy);
  *   400 / 403 / 404 / config rota (credenciales, host no permitido) → false (falla visible, nunca se degrada a OpenAI).
  * 401 → se invalida el token cacheado y se reintenta UNA vez con un token nuevo; si vuelve a dar 401 → false.
+ * Bloqueo de seguridad (SAFETY/IMAGE_SAFETY/PROHIBITED…) → `blocked=true`, no reintentable: el servicio decide
+ * (imagen: escena sin imagen; texto: falla visible).
+ * Respuesta cortada (finishReason MAX_TOKENS) → error explícito reintentable, nunca texto truncado.
+ *
+ * Cobro: toda respuesta HTTP 200 de Google ya está facturada. `onUsage` se llama JUSTO después de recibirla, antes
+ * de validar nada, para que el uso quede registrado aunque luego la respuesta se descarte (vacía, cortada, JSON
+ * inválido, bloqueada).
+ *
+ * Fix round 1 — reglas de Gemini 3 (texto):
+ *  - thinkingConfig.thinkingLevel='low' y una RESERVA de tokens de razonamiento sumada a maxOutputTokens
+ *    (VIDEOGEN_GEMINI_THINKING_RESERVE_TOKENS, default 4096): el razonamiento cuenta como salida y sin reserva se
+ *    comería el presupuesto del JSON.
+ *  - temperatura 1.0 siempre (guía de Google para Gemini 3: bajarla puede causar bucles o peor rendimiento); el JSON
+ *    lo garantiza responseMimeType=application/json, no la temperatura.
  * Nunca se loguean tokens, claves ni URLs completas.
  */
 import {
@@ -25,11 +39,41 @@ import { assertGoogleBaseUrlsSafe } from './google-config';
 const REQUEST_TIMEOUT_MS = 180_000;
 
 export class GoogleApiError extends Error {
-  constructor(message: string, readonly retryable: boolean, readonly status: number | null = null) {
+  constructor(
+    message: string,
+    readonly retryable: boolean,
+    readonly status: number | null = null,
+    /** true = Google bloqueó el contenido por seguridad (no reintentable, pero no es config rota). */
+    readonly blocked = false,
+    /** true = la respuesta se cortó por MAX_TOKENS (reintentable con más presupuesto). */
+    readonly truncated = false,
+  ) {
     super(message);
     this.name = 'GoogleApiError';
   }
 }
+
+export function isGoogleSafetyBlock(err: unknown): boolean {
+  return err instanceof GoogleApiError && err.blocked;
+}
+
+export function isGoogleTruncation(err: unknown): boolean {
+  return err instanceof GoogleApiError && err.truncated;
+}
+
+const BLOCK_REASONS = /SAFETY|PROHIBITED|BLOCKLIST|RECITATION|SPII/;
+export const GEMINI_TEXT_TEMPERATURE = 1.0;
+export const DEFAULT_THINKING_RESERVE_TOKENS = 4096;
+
+/** Uso de una respuesta ya facturada (tokens, o segundos en STT). */
+export interface GoogleBilledUsage {
+  inputTokens: number;
+  outputTokens: number;
+  model: string;
+  /** Solo STT. */
+  billedSeconds?: number;
+}
+export type OnGoogleUsage = (u: GoogleBilledUsage) => Promise<void>;
 
 export function isNonRetryableGoogleError(err: unknown): boolean {
   return (err instanceof GoogleApiError || err instanceof GoogleAuthError) && !err.retryable;
@@ -42,7 +86,7 @@ export interface GoogleTextUsage {
 }
 
 export interface GoogleChatMessage {
-  role: 'system' | 'user';
+  role: 'system' | 'user' | 'assistant';
   content:
     | string
     | Array<{ type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } }>;
@@ -55,6 +99,7 @@ interface GeminiPart {
 }
 
 interface GeminiResponse {
+  promptFeedback?: { blockReason?: string };
   candidates?: Array<{ content?: { parts?: GeminiPart[] }; finishReason?: string }>;
   usageMetadata?: {
     promptTokenCount?: number;
@@ -89,48 +134,72 @@ export class GoogleVertexClient {
 
   // ─── Texto / visión ──────────────────────────────────────────────────────
 
+  /** Reserva de tokens de razonamiento que se suma a maxOutputTokens. */
+  thinkingReserve(): number {
+    const n = Number((this.env.VIDEOGEN_GEMINI_THINKING_RESERVE_TOKENS ?? '').trim() || NaN);
+    return Number.isFinite(n) && n >= 0 ? Math.floor(n) : DEFAULT_THINKING_RESERVE_TOKENS;
+  }
+
   async generateText(opts: {
     model: string;
     messages: GoogleChatMessage[];
+    /** Se ignora: Gemini 3 va siempre a 1.0 (ver cabecera). Se acepta para no cambiar la firma de los servicios. */
     temperature?: number;
+    /** Tokens para la RESPUESTA; la reserva de razonamiento se suma aparte. */
     maxOutputTokens?: number;
     json?: boolean;
+    onUsage?: OnGoogleUsage;
   }): Promise<{ text: string; usage: GoogleTextUsage; model: string; finishReason: string | null }> {
-    const system = opts.messages.filter((m) => m.role === 'system').map((m) => (typeof m.content === 'string' ? m.content : ''));
-    const contents = opts.messages
-      .filter((m) => m.role === 'user')
-      .map((m) => ({
-        role: 'user',
-        parts:
-          typeof m.content === 'string'
-            ? [{ text: m.content }]
-            : m.content.map((p) => (p.type === 'text' ? { text: p.text } : { inlineData: dataUrlToInline(p.image_url.url) })),
-      }));
+    const system: string[] = [];
+    const contents: Array<{ role: string; parts: unknown[] }> = [];
+    for (const m of opts.messages) {
+      const parts =
+        typeof m.content === 'string'
+          ? [{ text: m.content }]
+          : m.content.map((p) => (p.type === 'text' ? { text: p.text } : { inlineData: dataUrlToInline(p.image_url.url) }));
+      if (m.role === 'system') {
+        system.push(typeof m.content === 'string' ? m.content : m.content.map((p) => (p.type === 'text' ? p.text : '')).join('\n'));
+      } else if (m.role === 'user' || m.role === 'assistant') {
+        // Gemini llama «model» al turno del asistente
+        contents.push({ role: m.role === 'assistant' ? 'model' : 'user', parts });
+      } else {
+        throw new GoogleApiError(`rol de mensaje no soportado por Gemini: ${String((m as { role?: unknown }).role)}`, false);
+      }
+    }
+    if (!contents.length) throw new GoogleApiError('Gemini necesita al menos un mensaje de usuario', false);
     const body: Record<string, unknown> = {
       contents,
       generationConfig: {
-        ...(opts.temperature != null ? { temperature: opts.temperature } : {}),
-        ...(opts.maxOutputTokens ? { maxOutputTokens: opts.maxOutputTokens } : {}),
+        temperature: GEMINI_TEXT_TEMPERATURE,
+        ...(opts.maxOutputTokens ? { maxOutputTokens: opts.maxOutputTokens + this.thinkingReserve() } : {}),
+        thinkingConfig: { thinkingLevel: 'low' },
         ...(opts.json ? { responseMimeType: 'application/json' } : {}),
       },
     };
     if (system.length) body.systemInstruction = { parts: [{ text: system.join('\n\n') }] };
 
     const res = await this.vertexGenerate(opts.model, body);
+    const usage = this.textUsage(res);
+    const model = res.modelVersion || opts.model;
+    await opts.onUsage?.({ ...usage, model });
     const cand = res.candidates?.[0];
-    const text = (cand?.content?.parts ?? []).filter((p) => !p.thought && typeof p.text === 'string').map((p) => p.text).join('');
-    const finishReason = cand?.finishReason ?? null;
-    if (!text) {
-      // Sin texto: bloqueo de seguridad (no reintentable) o respuesta vacía/cortada (reintentable)
-      const blocked = finishReason === 'SAFETY' || finishReason === 'PROHIBITED_CONTENT' || finishReason === 'BLOCKLIST';
-      throw new GoogleApiError(`Gemini no devolvió texto (finishReason=${finishReason ?? 'ninguno'})`, !blocked);
+    const finishReason = cand?.finishReason ?? res.promptFeedback?.blockReason ?? null;
+    if (finishReason && BLOCK_REASONS.test(finishReason)) {
+      throw new GoogleApiError(`Gemini bloqueó la respuesta (finishReason=${finishReason})`, false, null, true);
     }
-    return { text, usage: this.textUsage(res), model: res.modelVersion || opts.model, finishReason };
+    if (finishReason === 'MAX_TOKENS') {
+      throw new GoogleApiError(
+        `respuesta cortada (MAX_TOKENS: ${usage.outputTokens} tokens de salida incl. razonamiento)`, true, null, false, true,
+      );
+    }
+    const text = (cand?.content?.parts ?? []).filter((p) => !p.thought && typeof p.text === 'string').map((p) => p.text).join('');
+    if (!text) throw new GoogleApiError(`Gemini no devolvió texto (finishReason=${finishReason ?? 'ninguno'})`, true);
+    return { text, usage, model, finishReason };
   }
 
   // ─── Imagen ──────────────────────────────────────────────────────────────
 
-  async generateImage(opts: { model: string; prompt: string; aspectRatio: string }): Promise<{
+  async generateImage(opts: { model: string; prompt: string; aspectRatio: string; onUsage?: OnGoogleUsage }): Promise<{
     data: Buffer;
     mimeType: string;
     usage: { inputTokens: number; outputImageTokens: number };
@@ -140,11 +209,14 @@ export class GoogleVertexClient {
       contents: [{ role: 'user', parts: [{ text: opts.prompt }] }],
       generationConfig: { responseModalities: ['IMAGE'], imageConfig: { aspectRatio: opts.aspectRatio } },
     });
+    const imgUsage = { inputTokens: res.usageMetadata?.promptTokenCount ?? 0, outputTokens: res.usageMetadata?.candidatesTokenCount ?? 0 };
+    await opts.onUsage?.({ ...imgUsage, model: res.modelVersion || opts.model });
     const cand = res.candidates?.[0];
+    const reason = cand?.finishReason ?? res.promptFeedback?.blockReason ?? null;
     const part = (cand?.content?.parts ?? []).find((p) => p.inlineData?.data && /^image\//.test(p.inlineData.mimeType ?? ''));
     if (!part?.inlineData?.data) {
-      const blocked = cand?.finishReason === 'SAFETY' || cand?.finishReason === 'PROHIBITED_CONTENT' || cand?.finishReason === 'IMAGE_SAFETY';
-      throw new GoogleApiError(`Gemini no devolvió imagen (finishReason=${cand?.finishReason ?? 'ninguno'})`, !blocked);
+      const blocked = !!reason && BLOCK_REASONS.test(reason);
+      throw new GoogleApiError(`Gemini no devolvió imagen (finishReason=${reason ?? 'ninguno'})`, !blocked, null, blocked);
     }
     return {
       data: Buffer.from(part.inlineData.data, 'base64'),
@@ -159,9 +231,12 @@ export class GoogleVertexClient {
 
   // ─── Voz ─────────────────────────────────────────────────────────────────
 
-  async synthesizeSpeech(opts: { model: string; voice: string; text: string }): Promise<{
+  async synthesizeSpeech(opts: { model: string; voice: string; text: string; onUsage?: OnGoogleUsage }): Promise<{
     pcm: Buffer;
     sampleRate: number;
+    /** Orden de bytes del PCM según el mimeType (Google entrega little-endian salvo que el mimeType diga otra cosa). */
+    bigEndian: boolean;
+    finishReason: string | null;
     usage: GoogleTextUsage;
     model: string;
   }> {
@@ -172,6 +247,16 @@ export class GoogleVertexClient {
         speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: opts.voice } } },
       },
     });
+    const ttsUsage = this.textUsage(res);
+    await opts.onUsage?.({ ...ttsUsage, model: res.modelVersion || opts.model });
+    const finishReason = res.candidates?.[0]?.finishReason ?? res.promptFeedback?.blockReason ?? null;
+    if (finishReason && BLOCK_REASONS.test(finishReason)) {
+      throw new GoogleApiError(`Gemini TTS bloqueó el texto (finishReason=${finishReason})`, false, null, true);
+    }
+    if (finishReason && finishReason !== 'STOP') {
+      // MAX_TOKENS u otro corte: el audio estaría incompleto
+      throw new GoogleApiError(`Gemini TTS no terminó el audio (finishReason=${finishReason})`, true);
+    }
     const parts = res.candidates?.[0]?.content?.parts ?? [];
     const audioParts = parts.filter((p) => p.inlineData?.data && /^audio\//i.test(p.inlineData.mimeType ?? ''));
     if (!audioParts.length) {
@@ -180,14 +265,17 @@ export class GoogleVertexClient {
     const mime = audioParts[0].inlineData!.mimeType ?? '';
     if (!/l16|pcm/i.test(mime)) throw new GoogleApiError(`Gemini TTS devolvió un formato inesperado (${mime})`, false);
     const rate = Number(/rate=(\d+)/i.exec(mime)?.[1] ?? 24000);
+    // Docs de Gemini TTS: PCM 16 bits little-endian (los ejemplos oficiales lo escriben tal cual en un WAV / s16le).
+    // Si algún día el mimeType declara big-endian, se respeta.
+    const bigEndian = /endian(ness)?=big|big-endian/i.test(mime);
     const pcm = Buffer.concat(audioParts.map((p) => Buffer.from(p.inlineData!.data!, 'base64')));
     if (pcm.length < 2) throw new GoogleApiError('Gemini TTS devolvió audio vacío', true);
-    return { pcm, sampleRate: rate, usage: this.textUsage(res), model: res.modelVersion || opts.model };
+    return { pcm, sampleRate: rate, bigEndian, finishReason, usage: ttsUsage, model: res.modelVersion || opts.model };
   }
 
   // ─── Speech-to-Text v2 ───────────────────────────────────────────────────
 
-  async recognizeWords(opts: { audio: Buffer; model: string; location: string; language: string }): Promise<{
+  async recognizeWords(opts: { audio: Buffer; model: string; location: string; language: string; onUsage?: OnGoogleUsage }): Promise<{
     words: SttWordTiming[];
     billedSeconds: number;
   }> {
@@ -204,6 +292,8 @@ export class GoogleVertexClient {
       results?: Array<{ alternatives?: Array<{ words?: Array<{ word?: string; startOffset?: string; endOffset?: string }> }> }>;
       metadata?: { totalBilledDuration?: string };
     };
+    const billedSeconds = parseGoogleDuration(json.metadata?.totalBilledDuration);
+    await opts.onUsage?.({ inputTokens: 0, outputTokens: 0, model: opts.model, billedSeconds });
     const words: SttWordTiming[] = [];
     for (const r of json.results ?? []) {
       for (const w of r.alternatives?.[0]?.words ?? []) {
@@ -212,11 +302,14 @@ export class GoogleVertexClient {
       }
     }
     words.sort((a, b) => a.start - b.start || a.end - b.end);
-    return { words, billedSeconds: parseGoogleDuration(json.metadata?.totalBilledDuration) };
+    return { words, billedSeconds };
   }
 
   sttRecognizeUrl(location: string): string {
     const project = this.guard(() => vertexProject(this.env));
+    if (!/^(global|us|eu|[a-z]{2,20}-[a-z]{2,20}[0-9]{1,2})$/.test(location)) {
+      throw new GoogleApiError('ubicación de Speech-to-Text inválida', false);
+    }
     const host = location === 'global' ? 'speech.googleapis.com' : `${location}-speech.googleapis.com`;
     const base = ((this.env.GOOGLE_STT_BASE_URL ?? '').trim() || `https://${host}`).replace(/\/+$/, '');
     return `${base}/v2/projects/${encodeURIComponent(project)}/locations/${encodeURIComponent(location)}/recognizers/_:recognize`;

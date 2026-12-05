@@ -19,6 +19,25 @@ import { GoogleProvidersConfig, ProviderChoice } from '../google/google-config';
 import { GoogleVertexClient, isNonRetryableGoogleError } from '../google/google-vertex.client';
 import { logGoogleUsage } from '../google/google-usage';
 
+// Voz Google: banda de palabras por segundo admitida para un fragmento (español narrado ≈ 2–3 pal/s). Fuera de la
+// banda el audio no corresponde al texto (cortado o alucinado) y NO se marca listo: se reintenta.
+export const TTS_MIN_WORDS_PER_SECOND = 1.0;
+export const TTS_MAX_WORDS_PER_SECOND = 4.5;
+/** Con menos palabras la medida no es confiable (un «Hola.» puede durar lo que quiera). */
+const TTS_LENGTH_CHECK_MIN_WORDS = 6;
+
+export function checkSpeechLength(text: string, seconds: number, sceneOrder: number): void {
+  const words = text.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
+  if (words < TTS_LENGTH_CHECK_MIN_WORDS) return;
+  const wps = words / Math.max(seconds, 0.01);
+  if (wps > TTS_MAX_WORDS_PER_SECOND || wps < TTS_MIN_WORDS_PER_SECOND) {
+    throw new Error(
+      `audio de Google incoherente con el texto en escena ${sceneOrder}: ${words} palabras en ${seconds.toFixed(1)} s ` +
+      `(${wps.toFixed(1)} pal/s, banda ${TTS_MIN_WORDS_PER_SECOND}–${TTS_MAX_WORDS_PER_SECOND})`,
+    );
+  }
+}
+
 /** Marca del guion que se convierte en silencio real. */
 export const PAUSE_MARKER = '[PAUSA]';
 const PAUSE_SECONDS = 5;
@@ -286,21 +305,26 @@ export class OpenAiTtsService {
         let inputTokens = 0;
         let outputTokens = 0;
         for (const part of parts) {
-          const res = await this.google!.synthesizeSpeech({ model, voice, text: part });
+          // El uso se registra apenas Google responde (aunque el audio luego se descarte por corto o cortado)
+          const res = await this.google!.synthesizeSpeech({
+            model, voice, text: part,
+            onUsage: (u) =>
+              logGoogleUsage(this.videosService, {
+                jobId: job.id,
+                institutionId: job.institution_id,
+                operation: 'tts',
+                kind: 'tts',
+                model,
+                inputUnits: u.inputTokens,
+                outputUnits: u.outputTokens,
+                unitType: 'tokens',
+                metadata: { characters: part.length, voice, scene_order: scene.scene_order, attempt },
+              }),
+          });
           inputTokens += res.usage.inputTokens;
           outputTokens += res.usage.outputTokens;
-          await logGoogleUsage(this.videosService, {
-            jobId: job.id,
-            institutionId: job.institution_id,
-            operation: 'tts',
-            kind: 'tts',
-            model,
-            inputUnits: res.usage.inputTokens,
-            outputUnits: res.usage.outputTokens,
-            unitType: 'tokens',
-            metadata: { characters: part.length, voice, scene_order: scene.scene_order, attempt },
-          });
-          buffers.push(await this.pcmToMp3(res.pcm, res.sampleRate, `${outputPath}.pcm`));
+          checkSpeechLength(part, res.pcm.length / 2 / res.sampleRate, scene.scene_order);
+          buffers.push(await this.pcmToMp3(res.pcm, res.sampleRate, res.bigEndian, `${outputPath}.pcm`));
         }
 
         if (buffers.length === 1) {
@@ -336,8 +360,8 @@ export class OpenAiTtsService {
     );
   }
 
-  /** PCM L16 mono → MP3 128k (mismo bitrate que el resto del servicio). */
-  private async pcmToMp3(pcm: Buffer, sampleRate: number, tmpBase: string): Promise<Buffer> {
+  /** PCM L16 mono → MP3 128k (mismo bitrate que el resto del servicio). Orden de bytes según el mimeType. */
+  private async pcmToMp3(pcm: Buffer, sampleRate: number, bigEndian: boolean, tmpBase: string): Promise<Buffer> {
     const pcmFile = `${tmpBase}.raw`;
     const mp3File = `${tmpBase}.mp3`;
     fs.writeFileSync(pcmFile, pcm);
@@ -345,7 +369,7 @@ export class OpenAiTtsService {
       await new Promise<void>((resolve, reject) => {
         childProcess.execFile(
           'ffmpeg',
-          ['-y', '-loglevel', 'error', '-f', 's16le', '-ar', String(sampleRate), '-ac', '1', '-i', pcmFile, '-b:a', '128k', mp3File],
+          ['-y', '-loglevel', 'error', '-f', bigEndian ? 's16be' : 's16le', '-ar', String(sampleRate), '-ac', '1', '-i', pcmFile, '-b:a', '128k', mp3File],
           (err) => (err ? reject(new Error(`ffmpeg no pudo convertir el PCM de Gemini: ${err.message}`)) : resolve()),
         );
       });

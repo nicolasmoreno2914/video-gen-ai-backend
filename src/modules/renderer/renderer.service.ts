@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as ffmpeg from 'fluent-ffmpeg';
 import * as fs from 'fs';
@@ -12,6 +12,7 @@ import { VideoScene } from '../database/entities/video-scene.entity';
 import { RenderResult } from '../../common/types';
 import { SlidesService } from '../slides/slides.service';
 import { buildSubtitleCues } from './subtitles';
+import { AudioAlignmentService } from '../voice/audio-alignment.service';
 
 interface SrtEntry {
   index: number;
@@ -59,7 +60,11 @@ export class RendererService {
   /** Con VIDEOGEN_STT_PROVIDER=google no se transcribe con Whisper (nunca se cae a OpenAI en silencio). */
   private readonly whisperFallback: boolean;
 
-  constructor(private readonly configService: ConfigService<AppConfig>) {
+  constructor(
+    private readonly configService: ConfigService<AppConfig>,
+    // Con VIDEOGEN_STT_PROVIDER=google los tiempos de los subtítulos salen de aquí (Google STT), no de Whisper
+    @Optional() private readonly audioAlignment?: AudioAlignmentService,
+  ) {
     const storage = this.configService.get<AppConfig['storage']>('storage')!;
     const video = this.configService.get<AppConfig['video']>('video')!;
     const openaiCfg = this.configService.get<AppConfig['openai']>('openai')!;
@@ -73,6 +78,7 @@ export class RendererService {
 
   async render(job: VideoJob, scenes: VideoScene[]): Promise<RenderResult> {
     this.logger.log(`[RendererService] [${job.id}] Iniciando render de ${scenes.length} escenas`);
+    await this.ensureWordTimings(job, scenes);
 
     const jobDir = path.join(this.basePath, 'jobs', job.id);
     const scenesDir = path.join(jobDir, 'scenes');
@@ -316,6 +322,21 @@ export class RendererService {
         })
         .run();
     });
+  }
+
+  /**
+   * STT=google: las escenas sin tiempos por palabra (p. ej. videos classic con ANIMATED_SLIDES=false, donde el
+   * pipeline no alinea antes de los slides) se alinean aquí con Google STT, que guarda word_timings y registra el
+   * costo. Un error no reintentable de Google hace fallar el render (visible). Con OpenAI no hace nada: los
+   * subtítulos siguen con Whisper como hoy.
+   */
+  async ensureWordTimings(job: VideoJob, scenes: VideoScene[]): Promise<void> {
+    if (this.whisperFallback) return;
+    if (!this.audioAlignment) {
+      this.logger.warn(`[RendererService] [${job.id}] STT Google sin AudioAlignmentService: subtítulos por reparto uniforme`);
+      return;
+    }
+    await this.audioAlignment.alignScenes(job, scenes);
   }
 
   /** Estilo ASS: caja con el color primario de la marca semitransparente, texto blanco. */

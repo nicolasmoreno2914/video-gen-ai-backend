@@ -10,8 +10,8 @@
  * cualquier otro valor = el proceso NO arranca (nunca se adivina un proveedor).
  *
  * Guarda de hosts (decisión del brief C): las overrides GEMINI_VERTEX_BASE_URL / GOOGLE_OAUTH_TOKEN_URL /
- * GOOGLE_STT_BASE_URL solo aceptan 127.0.0.1 / localhost / [::1] (servidor falso de pruebas) o el host oficial de
- * Google por https. Cualquier otro host → error al arrancar y también al llamar (nunca se manda el token a otro lado).
+ * GOOGLE_STT_BASE_URL solo aceptan 127.0.0.1 / localhost / [::1] (servidor falso de pruebas, y NUNCA con
+ * NODE_ENV=production) o el host oficial de Google por https. Cualquier otro host → error al arrancar y también al llamar (nunca se manda el token a otro lado).
  * El log nunca incluye la URL completa (solo esquema + host).
  */
 import { googleAuthMissing } from './vertex-auth';
@@ -75,7 +75,8 @@ function officialHostMatches(hostname: string, hosts: readonly string[]): boolea
   return hosts.some((x) => {
     if (x.startsWith('*-')) {
       const suffix = x.slice(1);
-      return h.endsWith(suffix) && /^[a-z]{2,20}-[a-z]{2,20}[0-9]{1,2}$/.test(h.slice(0, -suffix.length));
+      // Región (`us-central1`) o multirregión de Speech (`us`, `eu`)
+      return h.endsWith(suffix) && /^([a-z]{2,20}-[a-z]{2,20}[0-9]{1,2}|us|eu)$/.test(h.slice(0, -suffix.length));
     }
     return h === x;
   });
@@ -103,6 +104,7 @@ export function googleBaseUrlProblem(env: Env, key: keyof typeof GOOGLE_OFFICIAL
   }
   if (u.username || u.password) return `${key}→${redactUrl(raw)} (credenciales en la URL)`;
   if (LOCAL_HOSTS.has(u.hostname.toLowerCase())) {
+    if ((env.NODE_ENV ?? '').trim() === 'production') return `${key}→${redactUrl(raw)} (localhost no permitido en producción)`;
     return u.protocol === 'http:' || u.protocol === 'https:' ? null : `${key}→${redactUrl(raw)} (esquema no soportado)`;
   }
   if (u.protocol !== 'https:') return `${key}→${redactUrl(raw)} (sin https)`;
@@ -149,7 +151,7 @@ export function loadGoogleProvidersConfig(env: Env): GoogleProvidersConfig {
     if (missing.length) {
       throw new Error(`Proveedor Google elegido pero falta configuración de Vertex: ${missing.join(', ')}`);
     }
-    if (!/^(global|[a-z]{2,20}-[a-z]{2,20}[0-9]{1,2})$/.test(cfg.sttLocation)) {
+    if (!/^(global|us|eu|[a-z]{2,20}-[a-z]{2,20}[0-9]{1,2})$/.test(cfg.sttLocation)) {
       throw new Error('VIDEOGEN_GOOGLE_STT_LOCATION inválida');
     }
   }

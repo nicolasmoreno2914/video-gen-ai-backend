@@ -123,13 +123,20 @@ const fake = {
   faults: [], // estados HTTP a devolver (uno por petición) antes de responder bien
   requests: [],
   textReply: () => '{"app": null}',
+  textFinish: [], // finishReason por respuesta de texto (cola); vacío = STOP
   imageReply: () => ({ mimeType: 'image/png', data: PNG_16_9 }),
+  audioReply: () => ({ mimeType: 'audio/L16;codec=pcm;rate=24000', data: PCM }),
   sttWords: null,
+  sttSeconds: [], // duración real (ffprobe) de cada audio recibido por recognize
   reset() {
     this.faults = [];
     this.requests = [];
+    this.textFinish = [];
+    this.sttWords = null;
+    this.sttSeconds = [];
     this.textReply = () => '{"app": null}';
     this.imageReply = () => ({ mimeType: 'image/png', data: PNG_16_9 });
+    this.audioReply = () => ({ mimeType: 'audio/L16;codec=pcm;rate=24000', data: PCM });
   },
   revokeAll() {
     this.valid.clear();
@@ -166,28 +173,43 @@ const server = http.createServer((req, res) => {
       return send(status, { error: { status: status === 429 ? 'RESOURCE_EXHAUSTED' : 'INVALID_ARGUMENT', message: `falla simulada ${status}` } });
     }
     if (stt) {
+      // Como el real: recognize síncrono rechaza audio de más de 60 s con 400
+      const f = path.join(TMP, `stt-${fake.requests.length}.bin`);
+      fs.writeFileSync(f, Buffer.from(json.content || '', 'base64'));
+      let secs = 0;
+      try {
+        secs = parseFloat(JSON.parse(execFileSync('ffprobe', ['-v', 'quiet', '-print_format', 'json', '-show_format', f]).toString()).format.duration);
+      } catch { /* audio ilegible */ }
+      fake.sttSeconds.push(secs);
+      if (!(secs > 0)) return send(400, { error: { status: 'INVALID_ARGUMENT', message: 'audio ilegible' } });
+      if (secs > 60) return send(400, { error: { status: 'INVALID_ARGUMENT', message: 'Audio can be of a maximum of 60 seconds' } });
       const words = fake.sttWords || [
         { word: 'mundo', startOffset: '0.600s', endOffset: '1.100s' },
         { word: 'Hola', startOffset: '0.100s', endOffset: '0.500s' },
       ];
-      return send(200, { results: [{ alternatives: [{ transcript: 'Hola mundo', words }] }], metadata: { totalBilledDuration: '2s' } });
+      return send(200, { results: [{ alternatives: [{ transcript: 'Hola mundo', words }] }], metadata: { totalBilledDuration: `${Math.ceil(secs)}s` } });
     }
     const modalities = json.generationConfig?.responseModalities || [];
     if (modalities.includes('IMAGE')) {
       const img = fake.imageReply();
+      if (img.blocked) {
+        return send(200, { candidates: [{ content: { parts: [] }, finishReason: img.blocked }], usageMetadata: { promptTokenCount: 120, candidatesTokenCount: 0 } });
+      }
       return send(200, {
         candidates: [{ content: { parts: [{ inlineData: { mimeType: img.mimeType, data: img.data.toString('base64') } }] }, finishReason: 'STOP' }],
         usageMetadata: { promptTokenCount: 120, candidatesTokenCount: 1120 },
       });
     }
     if (modalities.includes('AUDIO')) {
+      const a = fake.audioReply();
       return send(200, {
-        candidates: [{ content: { parts: [{ inlineData: { mimeType: 'audio/L16;codec=pcm;rate=24000', data: PCM.toString('base64') } }] }, finishReason: 'STOP' }],
+        candidates: [{ content: { parts: [{ inlineData: { mimeType: a.mimeType, data: a.data.toString('base64') } }] }, finishReason: a.finishReason || 'STOP' }],
         usageMetadata: { promptTokenCount: 20, candidatesTokenCount: 900 },
       });
     }
+    const finish = fake.textFinish.length ? fake.textFinish.shift() : 'STOP';
     return send(200, {
-      candidates: [{ content: { parts: [{ text: fake.textReply(json) }] }, finishReason: 'STOP' }],
+      candidates: [{ content: { parts: finish === 'MAX_TOKENS' ? [{ text: '{"cortado": ' }] : [{ text: fake.textReply(json) }] }, finishReason: finish }],
       usageMetadata: { promptTokenCount: 1000, candidatesTokenCount: 200, thoughtsTokenCount: 50 },
       modelVersion: decodeURIComponent(gen[3]),
     });
@@ -200,6 +222,7 @@ const BASE_ENV = { ...process.env };
 function setEnv(port, overrides) {
   for (const k of Object.keys(process.env)) if (!(k in BASE_ENV)) delete process.env[k];
   Object.assign(process.env, BASE_ENV, {
+    NODE_ENV: 'test',
     OPENAI_API_KEY: 'sk-check-fake',
     OPENAI_BASE_URL: 'http://127.0.0.1:9/v1', // puerto cerrado: si algo llegara a OpenAI, falla
     STORAGE_BASE_PATH: path.join(TMP, 'storage'),
@@ -228,8 +251,11 @@ const { DalleService, pngSize } = require(path.join(BACKEND, 'src/modules/image-
 const { OpenAiTtsService } = require(path.join(BACKEND, 'src/modules/voice/openai-tts.service.ts'));
 const { AudioAlignmentService } = require(path.join(BACKEND, 'src/modules/voice/audio-alignment.service.ts'));
 const { priceGoogleVertex, repriceUsageLog } = require(path.join(BACKEND, 'src/modules/costs/cost-config.ts'));
-const { providerCategory } = require(path.join(BACKEND, 'src/modules/costs/costs.service.ts'));
+const { providerCategory, CostsService } = require(path.join(BACKEND, 'src/modules/costs/costs.service.ts'));
+const { RendererService } = require(path.join(BACKEND, 'src/modules/renderer/renderer.service.ts'));
+const { planSttWindows } = require(path.join(BACKEND, 'src/modules/voice/audio-windows.ts'));
 const axios = require('axios');
+const ttsConst = require(path.join(BACKEND, 'src/modules/voice/openai-tts.constants.ts'));
 
 function fakeVideos() {
   return {
@@ -281,6 +307,15 @@ async function main() {
   for (const ok of ['https://aiplatform.googleapis.com', 'https://us-central1-aiplatform.googleapis.com', 'http://localhost:8099', 'http://[::1]:7000']) {
     check(`override aceptada: ${ok}`, !(await rejects(() => loadGoogleProvidersConfig({ GEMINI_VERTEX_BASE_URL: ok }))));
   }
+  setEnv(port, { NODE_ENV: 'production' });
+  check('localhost con NODE_ENV=production → error al arrancar', /producción/.test(String(await rejects(() => configuration()))));
+  setEnv(port, { NODE_ENV: 'production', GEMINI_VERTEX_BASE_URL: undefined, GOOGLE_OAUTH_TOKEN_URL: undefined, GOOGLE_STT_BASE_URL: 'https://us-speech.googleapis.com' });
+  check('producción sin overrides locales + STT multirregión us → arranca', !(await rejects(() => configuration())));
+  check('STT multirregión eu aceptada', !(await rejects(() => loadGoogleProvidersConfig({ GOOGLE_STT_BASE_URL: 'https://eu-speech.googleapis.com' }))));
+  setEnv(port, { VIDEOGEN_STT_PROVIDER: 'google', VIDEOGEN_GOOGLE_STT_LOCATION: 'us' });
+  check('VIDEOGEN_GOOGLE_STT_LOCATION=us aceptada', !(await rejects(() => configuration())));
+  setEnv(port, { VIDEOGEN_STT_PROVIDER: 'google', VIDEOGEN_GOOGLE_STT_LOCATION: 'evil.com/x' });
+  check('VIDEOGEN_GOOGLE_STT_LOCATION inválida → error', !!(await rejects(() => configuration())));
   setEnv(port, { VIDEOGEN_VOICE_PROVIDER: 'google', GOOGLE_APPLICATION_CREDENTIALS: undefined });
   check('google sin cuenta de servicio → error al arrancar', /GOOGLE_APPLICATION_CREDENTIALS/.test(String(await rejects(() => configuration()))));
 
@@ -307,7 +342,10 @@ async function main() {
     check('guion: modelo Gemini (no el de OpenAI)', req && req.model === 'gemini-3.8-flash', req && req.model);
     check('guion: systemInstruction + responseMimeType JSON',
       req && req.body.systemInstruction?.parts?.[0]?.text === 'Clasifica.' && req.body.generationConfig?.responseMimeType === 'application/json');
-    check('guion: maxOutputTokens/temperature traducidos', req && req.body.generationConfig.maxOutputTokens === 4000 && req.body.generationConfig.temperature === 0.3);
+    check('guion: maxOutputTokens = 4000 + reserva de razonamiento 4096', req && req.body.generationConfig.maxOutputTokens === 4000 + 4096,
+      req && req.body.generationConfig);
+    check('guion: thinkingLevel low y temperatura 1.0 (guía Gemini 3)', req && req.body.generationConfig.thinkingConfig?.thinkingLevel === 'low' &&
+      req.body.generationConfig.temperature === 1);
     const log = videos.logs[0];
     const expected = (1000 * 0.75 + 250 * 3.75) / 1e6;
     check('guion: uso registrado google_vertex/text (salida incluye razonamiento)',
@@ -331,6 +369,43 @@ async function main() {
     fake.faults = [400, 400, 400];
     const err400 = await rejects(() => svc.callGptWithRetry(JOB.id, [{ role: 'user', content: 'x' }], 'generate_script', null));
     check('guion: 400 no se reintenta (una sola petición) y falla visible', err400 && googleReqs('generate').length === 1, String(err400));
+
+    // MAX_TOKENS: error explícito + uso registrado igual
+    fake.reset();
+    videos.logs.length = 0;
+    fake.textFinish = ['MAX_TOKENS'];
+    const eMax = await rejects(() => svc.jsonCall(JOB, [{ role: 'user', content: 'x' }], 'detect_software'));
+    check('MAX_TOKENS → error explícito (no JSON truncado)', eMax && /MAX_TOKENS/.test(eMax.message), String(eMax));
+    check('MAX_TOKENS → el uso cobrado se registra igual', videos.logs.length === 1 && videos.logs[0].outputUnits === 250 &&
+      videos.logs[0].operation === 'detect_software', videos.logs);
+    fake.reset();
+    videos.logs.length = 0;
+    fake.textReply = () => 'esto no es json';
+    fake.textFinish = ['STOP', 'STOP', 'STOP'];
+    const eJson = await rejects(() => svc.callGptWithRetry(JOB.id, [{ role: 'user', content: 'x' }], 'generate_script', null));
+    check('guion inválido 3 veces → los 3 cobros quedan registrados', eJson && videos.logs.length === 3 &&
+      videos.logs.every((l) => l.provider === 'google_vertex' && l.operation === 'generate_script'), videos.logs.length);
+    // Visión: cortada una vez → reintento con más presupuesto; cortada dos veces → NO se acepta sin revisar
+    fake.reset();
+    fake.textReply = () => '{"ok": true, "problems": []}';
+    fake.textFinish = ['MAX_TOKENS'];
+    const v1 = await svc.visionCall(JOB, Buffer.from('jpeg').toString('base64'), 'Revisa');
+    const vr = googleReqs('generate');
+    check('visión: MAX_TOKENS → reintento con más presupuesto y veredicto real', v1.ok === true && vr.length === 2 &&
+      vr[1].body.generationConfig.maxOutputTokens > vr[0].body.generationConfig.maxOutputTokens, vr.map((r) => r.body.generationConfig.maxOutputTokens));
+    fake.reset();
+    fake.textFinish = ['MAX_TOKENS', 'MAX_TOKENS'];
+    const v2 = await svc.visionCall(JOB, Buffer.from('jpeg').toString('base64'), 'Revisa');
+    check('visión: cortada dos veces → ok=false (no se acepta sin revisar)', v2.ok === false && Array.isArray(v2.problems) && v2.problems.length === 1, v2);
+    // Mensajes de asistente: se mapean a «model», nunca se descartan
+    fake.reset();
+    await svc.google.generateText({ model: 'gemini-3.8-flash', messages: [
+      { role: 'system', content: 's' }, { role: 'user', content: 'u1' }, { role: 'assistant', content: 'a1' }, { role: 'user', content: 'u2' },
+    ] });
+    const roles = googleReqs('generate')[0].body.contents.map((c) => c.role);
+    check('asistente → rol model (orden conservado)', JSON.stringify(roles) === '["user","model","user"]', roles);
+    const eRole = await rejects(() => svc.google.generateText({ model: 'gemini-3.8-flash', messages: [{ role: 'tool', content: 'x' }] }));
+    check('rol desconocido → rechazado', eRole instanceof GoogleApiError && !eRole.retryable);
 
     // 401 → token renovado
     fake.reset();
@@ -380,6 +455,25 @@ async function main() {
     fake.faults = [403];
     const e403 = await rejects(() => svc.generateAllImages(JOB, [scene(9)]));
     check('imagen: 403 hace fallar el paso (la escena no queda "lista")', !!e403 && googleReqs().length === 1);
+
+    // Bloqueo de seguridad en UNA escena: esa queda sin imagen (aviso), las demás siguen, el uso se registra
+    fake.reset();
+    videos.updates.length = 0;
+    videos.logs.length = 0;
+    let k = 0;
+    fake.imageReply = () => (++k === 1 ? { blocked: 'IMAGE_SAFETY' } : { mimeType: 'image/png', data: PNG_16_9 });
+    const eSafe = await rejects(() => svc.generateAllImages(JOB, [scene(11), scene(12)]));
+    const withImg = videos.updates.filter((u) => u.image_url).map((u) => u.id);
+    check('imagen: IMAGE_SAFETY no tumba el video (1 escena sin imagen, la otra con imagen)', !eSafe && withImg.length === 1 &&
+      googleReqs().length === 2, { err: String(eSafe), withImg, reqs: googleReqs().length });
+    check('imagen: el intento bloqueado también queda registrado', videos.logs.filter((l) => l.metadata.google_kind === 'image').length === 2);
+
+    // No 16:9 → recortada a 16:9
+    fake.reset();
+    fake.imageReply = () => ({ mimeType: 'image/png', data: png(64, 64) });
+    const sq = await svc.generate(JOB, 'gemini-nano-banana-2.1', 'p', 'image_generation', 13);
+    const sqSize = sq && pngSize(Buffer.from(sq, 'base64'));
+    check('imagen: 64x64 → recortada a 16:9', sqSize && approx(sqSize.width / sqSize.height, 16 / 9, 0.02), sqSize);
   }
 
   // ─── 4. Voz (openai-tts.service) con Google ────────────────────────────────
@@ -411,7 +505,16 @@ async function main() {
     check('voz: [PAUSA] = silencio real (≈ 1,5 + 5 + 1,5 s)', u2 && approx(u2.duration_seconds, 2 * PCM_SECONDS + 5, 0.5), u2 && u2.duration_seconds);
     const ttsLogs = videos.logs.filter((l) => l.metadata.google_kind === 'tts');
     check('voz: uso registrado (google_vertex/tts, tokens de audio)', ttsLogs.length === 3 && ttsLogs.every((l) => l.operation === 'tts' && l.outputUnits === 900));
-    check('voz: costo = 20×0,5 + 900×6 por 1M', ttsLogs.every((l) => approx(l.estimatedCost, (20 * 0.5 + 900 * 6) / 1e6, 1e-6)));
+    check('voz: costo null + pricing.missing (unidad «count» no confirmada)', ttsLogs.every((l) => l.estimatedCost == null && l.metadata.pricing.missing === true));
+    // Orden de bytes: la senoide de 220 Hz decodificada bien cruza cero ≈ 440 veces/s; con los bytes al revés es ruido
+    const zcr = (file) => {
+      const raw = execFileSync('ffmpeg', ['-loglevel', 'error', '-i', file, '-f', 's16le', '-ac', '1', '-ar', '24000', 'pipe:1'], { maxBuffer: 64 << 20 });
+      let z = 0;
+      for (let i = 2; i < raw.length; i += 2) if ((raw.readInt16LE(i) >= 0) !== (raw.readInt16LE(i - 2) >= 0)) z++;
+      return z / (raw.length / 2 / 24000);
+    };
+    const zc = u1 && zcr(u1.audio_url);
+    check('voz: PCM little-endian decodificado bien (≈ 440 cruces/s)', zc && zc > 380 && zc < 520, zc);
     audioFile = u1 && u1.audio_url;
 
     fake.reset();
@@ -422,6 +525,38 @@ async function main() {
     fake.faults = [400];
     const v400 = await rejects(() => svc.regenerateScenesAudio(JOB, [scene(4, { narration: 'Otra.' })]));
     check('voz: 400 no reintentable → lanza con una sola petición', v400 && /no reintentable/.test(v400.message) && googleReqs().length === 1, String(v400));
+
+    // Big-endian declarado en el mimeType → se respeta
+    fake.reset();
+    videos.updates.length = 0;
+    const be = Buffer.alloc(PCM.length);
+    for (let i = 0; i < PCM.length; i += 2) be.writeInt16BE(PCM.readInt16LE(i), i);
+    fake.audioReply = () => ({ mimeType: 'audio/L16;codec=pcm;rate=24000;endianness=big', data: be });
+    await svc.regenerateScenesAudio(JOB, [scene(5, { narration: 'Otra.' })]);
+    const ube = videos.updates.find((u) => u.id === 'scene-5');
+    const zbe = ube && zcr(ube.audio_url);
+    check('voz: mimeType big-endian respetado (≈ 440 cruces/s)', zbe && zbe > 380 && zbe < 520, zbe);
+
+    // Audio demasiado corto para el texto (30 palabras en 1,5 s) → NO se marca listo; el uso sí se registra
+    fake.reset();
+    videos.updates.length = 0;
+    videos.logs.length = 0;
+    const longText = Array.from({ length: 30 }, (_, i) => `palabra${i}`).join(' ');
+    const vShort = await rejects(() => svc.regenerateScenesAudio(JOB, [scene(6, { narration: longText })]));
+    check('voz: audio corto vs texto → falla tras 3 intentos, escena no lista', vShort && !videos.updates.some((u) => u.id === 'scene-6') &&
+      googleReqs().length === 3, String(vShort));
+    check('voz: los 3 cobros del audio descartado quedan registrados', videos.logs.filter((l) => l.metadata.google_kind === 'tts').length === 3);
+    // Mismo texto con audio de duración coherente (12 s) → listo
+    fake.reset();
+    fake.audioReply = () => ({ mimeType: 'audio/L16;codec=pcm;rate=24000', data: pcmSine(12) });
+    await svc.regenerateScenesAudio(JOB, [scene(7, { narration: longText })]);
+    check('voz: duración coherente con el texto → lista', videos.updates.some((u) => u.id === 'scene-7'));
+    // finishReason MAX_TOKENS en TTS → reintento
+    fake.reset();
+    let t = 0;
+    fake.audioReply = () => ({ mimeType: 'audio/L16;codec=pcm;rate=24000', data: PCM, finishReason: ++t === 1 ? 'MAX_TOKENS' : 'STOP' });
+    await svc.regenerateScenesAudio(JOB, [scene(8, { narration: 'Otra.' })]);
+    check('voz: finishReason MAX_TOKENS → se descarta y se reintenta', googleReqs().length === 2 && videos.updates.some((u) => u.id === 'scene-8'));
   }
 
   // ─── 5. Tiempos por palabra (audio-alignment.service) con Google ───────────
@@ -431,11 +566,11 @@ async function main() {
     const { svc, videos } = build(AudioAlignmentService);
     svc.client.audio.transcriptions.create = async () => { throw new Error('Whisper NO debe llamarse'); };
     await svc.alignScenes(JOB, [
-      scene(1, { audio_url: audioFile, duration_seconds: 1.5 }),
-      scene(2, { audio_url: audioFile, duration_seconds: 75 }),
+      // duration_seconds mentiroso: se mide el archivo real (1,5 s) → una sola llamada
+      scene(1, { audio_url: audioFile, duration_seconds: 75 }),
     ]);
     const sttReqs = googleReqs('stt');
-    check('stt: una petición recognize (la escena de 75 s se omite)', sttReqs.length === 1, sttReqs.length);
+    check('stt: una petición recognize (duración medida, no la guardada)', sttReqs.length === 1, sttReqs.length);
     check('stt: enableWordTimeOffsets + modelo + idioma', sttReqs[0] && sttReqs[0].body.config.features.enableWordTimeOffsets === true &&
       sttReqs[0].body.config.model === 'long' && sttReqs[0].body.config.languageCodes[0] === 'es-US');
     check('stt: audio en base64', sttReqs[0] && Buffer.from(sttReqs[0].body.content, 'base64').length === fs.readFileSync(audioFile).length);
@@ -446,6 +581,33 @@ async function main() {
     const sttLog = videos.logs.find((l) => l.metadata.google_kind === 'stt');
     check('stt: uso registrado en segundos, costo null (precio no confirmado)',
       sttLog && sttLog.unitType === 'seconds' && sttLog.inputUnits === 2 && sttLog.estimatedCost == null && sttLog.metadata.pricing.missing === true, sttLog);
+
+    // Escena de > 60 s con duration_seconds null: se parte en ventanas ≤ 55 s cortando en el silencio
+    fake.reset();
+    videos.updates.length = 0;
+    videos.logs.length = 0;
+    fake.sttWords = [{ word: 'w', startOffset: '0.500s', endOffset: '0.900s' }];
+    const longFile = path.join(TMP, 'long.mp3');
+    execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'sine=frequency=220:duration=40', '-f', 'lavfi', '-i',
+      'anullsrc=r=24000:cl=mono:d=1.2', '-f', 'lavfi', '-i', 'sine=frequency=220:duration=30', '-filter_complex',
+      '[0:a]aresample=24000,aformat=channel_layouts=mono[a];[2:a]aresample=24000,aformat=channel_layouts=mono[c];[a][1:a][c]concat=n=3:v=0:a=1[o]',
+      '-map', '[o]', '-b:a', '64k', longFile]);
+    const longScene = scene(20, { audio_url: longFile, duration_seconds: null });
+    await svc.alignScenes(JOB, [longScene]);
+    check('stt largo: 2 ventanas, todas ≤ 55 s (ninguna 400 por longitud)', fake.sttSeconds.length === 2 && fake.sttSeconds.every((x) => x <= 55.2),
+      fake.sttSeconds);
+    check('stt largo: el corte cae en el silencio (~40,6 s)', approx(fake.sttSeconds[0], 40.6, 0.8), fake.sttSeconds);
+    const lw = longScene.word_timings || [];
+    check('stt largo: tiempos desplazados por ventana y unidos en orden', lw.length === 2 && lw[0].start === 0.5 &&
+      approx(lw[1].start, fake.sttSeconds[0] + 0.5, 0.1) && lw[1].start > lw[0].end, lw);
+    check('stt largo: un registro de uso por ventana', videos.logs.filter((l) => l.metadata.google_kind === 'stt').length === 2);
+    // Cliente directo: devuelve las palabras ya ordenadas aunque Google las mande desordenadas
+    fake.reset();
+    const direct = await svc.google.recognizeWords({ audio: fs.readFileSync(audioFile), model: 'long', location: 'global', language: 'es-US' });
+    check('cliente STT: palabras ordenadas', direct.words.length === 2 && direct.words[0].text === 'Hola' && direct.billedSeconds === 2, direct);
+    const plan = planSttWindows(130, []);
+    check('plan de ventanas sin silencios: cortes duros ≤ 55 s que cubren todo', plan.length === 3 && plan.every((w) => w.end - w.start <= 55) &&
+      plan[0].start === 0 && plan[2].end === 130 && plan[1].start === plan[0].end, plan);
 
     fake.reset();
     fake.faults = [503];
@@ -458,38 +620,98 @@ async function main() {
     check('stt: 403 no reintentable → falla visible', s403 && /no reintentable/.test(s403.message) && googleReqs('stt').length === 1, String(s403));
   }
 
+  // ─── 5b. Renderer con STT=google (videos classic sin slides animados) ──────
+  setEnv(port, { VIDEOGEN_STT_PROVIDER: 'google' });
+  fake.reset();
+  {
+    const { svc: align, videos } = build(AudioAlignmentService);
+    align.client.audio.transcriptions.create = async () => { throw new Error('Whisper NO debe llamarse'); };
+    const rcfg = configuration();
+    const r = new RendererService({ get: (k) => rcfg[k] }, align);
+    r.openai.audio.transcriptions.create = async () => { throw new Error('Whisper del renderer NO debe llamarse'); };
+    const sc = scene(30, { audio_url: audioFile, duration_seconds: 1.5, narration: 'Hola mundo.' });
+    await r.ensureWordTimings(JOB, [sc]);
+    check('renderer: escena sin tiempos → Google STT desde el renderer', googleReqs('stt').length === 1 && sc.word_timings?.length === 2,
+      sc.word_timings);
+    check('renderer: tiempos guardados y uso registrado', videos.updates.some((u) => u.id === 'scene-30' && u.word_timings) &&
+      videos.logs.some((l) => l.metadata.google_kind === 'stt'));
+    const jobDir = path.join(TMP, 'render-job');
+    fs.mkdirSync(path.join(jobDir, 'scenes'), { recursive: true });
+    const sttUsage = { audioSeconds: 0, calls: 0 };
+    const { entries } = await r.writeSceneSubtitles(sc, jobDir, sttUsage);
+    check('renderer: subtítulos con los tiempos de Google (no reparto uniforme)', entries.length >= 1 && entries[0].startMs === 100 && sttUsage.calls === 0,
+      entries);
+    // render() alinea ANTES de dibujar
+    const r2 = new RendererService({ get: (k) => rcfg[k] }, align);
+    r2.ensureWordTimings = async () => { throw new Error('centinela-alineación'); };
+    const eRender = await rejects(() => r2.render(JOB, [sc]));
+    check('renderer: render() pide los tiempos primero', eRender && eRender.message === 'centinela-alineación', String(eRender));
+    // 403 de Google en el renderer → falla visible
+    fake.reset();
+    fake.faults = [403];
+    const sc2 = scene(31, { audio_url: audioFile, duration_seconds: 1.5, narration: 'Hola mundo.' });
+    const eR403 = await rejects(() => r.ensureWordTimings(JOB, [sc2]));
+    check('renderer: 403 de Google STT → falla visible', eR403 && /no reintentable/.test(eR403.message), String(eR403));
+  }
+
   // ─── 6. Interruptores vacíos → OpenAI (sin tocar Google) ───────────────────
   setEnv(port);
   fake.reset();
   {
     const ai = build(AiService);
     let called = 0;
+    const sent = [];
     ai.svc.client.chat.completions.create = async (p) => {
       called++;
-      return { model: p.model, choices: [{ message: { content: '{"app": null}' } }], usage: { prompt_tokens: 10, completion_tokens: 5 } };
+      sent.push(JSON.stringify(p));
+      const content = sent.length === 2 ? validScript() : '{"app": null}';
+      return { model: p.model, choices: [{ message: { content } }], usage: { prompt_tokens: 10, completion_tokens: 5 } };
     };
     await ai.svc.jsonCall(JOB, [{ role: 'user', content: 'x' }], 'detect_software', 'gpt-4o-mini');
     check('defecto: guion por OpenAI (openai_chat)', called === 1 && ai.videos.logs[0].provider === 'openai_chat' && ai.videos.logs[0].modelName === 'gpt-4o-mini');
+    // Instantánea: el cuerpo enviado a OpenAI es idéntico al de antes del cambio (mismas claves, orden y valores)
+    check('defecto: petición jsonCall idéntica', sent[0] === JSON.stringify({ model: 'gpt-4o-mini', messages: [{ role: 'user', content: 'x' }],
+      temperature: 0.3, max_tokens: 4000, response_format: { type: 'json_object' } }), sent[0]);
+    await ai.svc.callGptWithRetry(JOB.id, [{ role: 'user', content: 'y' }], 'generate_script', null);
+    check('defecto: petición del guion idéntica', sent[1] === JSON.stringify({ model: 'gpt-4.1', messages: [{ role: 'user', content: 'y' }],
+      temperature: 0.7, max_tokens: 16000, response_format: { type: 'json_object' } }), sent[1]);
 
     const im = build(DalleService);
     let imgCalls = 0;
-    im.svc.client.images.generate = async () => { imgCalls++; return { data: [{ b64_json: PNG_16_9.toString('base64') }] }; };
-    await im.svc.generateAllImages(JOB, [scene(1)]);
+    let imgBody = null;
+    im.svc.client.images.generate = async (p) => { imgCalls++; imgBody = JSON.stringify(p); return { data: [{ b64_json: PNG_16_9.toString('base64') }] }; };
+    const sc1 = scene(1);
+    await im.svc.generateAllImages(JOB, [sc1]);
     check('defecto: imágenes por OpenAI (openai_dalle)', imgCalls === 1 && im.videos.logs[0].provider === 'openai_dalle');
+    check('defecto: petición de imagen idéntica', imgBody === JSON.stringify({ model: 'gpt-image-1-mini',
+      prompt: `Un volcán ${im.svc.styleSuffix(JOB, sc1)}`, n: 1, size: '1536x1024', quality: 'medium' }), imgBody);
 
     const tts = build(OpenAiTtsService);
     const origPost = axios.post;
     let ttsUrl = null;
-    axios.post = async (url) => { ttsUrl = url; const e = new Error('simulado'); e.isAxiosError = true; e.response = { status: 400, data: Buffer.from('{"error":{"message":"x"}}') }; throw e; };
+    let ttsBody = null;
+    axios.post = async (url, body) => { ttsUrl = url; ttsBody = JSON.stringify(body); const e = new Error('simulado'); e.isAxiosError = true; e.response = { status: 400, data: Buffer.from('{"error":{"message":"x"}}') }; throw e; };
     const tErr = await rejects(() => tts.svc.generateAllAudio(JOB, [scene(1, { narration: 'Hola.' })]));
     axios.post = origPost;
     check('defecto: voz por OpenAI (api.openai.com)', ttsUrl === 'https://api.openai.com/v1/audio/speech' && /OpenAI TTS error 400/.test(String(tErr)), String(tErr));
+    const ttsModel = ttsConst.DEFAULT_OPENAI_TTS_MODEL;
+    check('defecto: petición de voz idéntica', ttsBody === JSON.stringify({ model: ttsModel, input: 'Hola.', voice: 'cedar', response_format: 'mp3',
+      ...(ttsConst.ttsModelSupportsInstructions(ttsModel) ? { instructions: ttsConst.DEFAULT_OPENAI_TTS_INSTRUCTIONS } : {}) }), ttsBody);
 
     const al = build(AudioAlignmentService);
     let whisper = 0;
-    al.svc.client.audio.transcriptions.create = async () => { whisper++; return { duration: 1.5, words: [{ word: 'Hola', start: 0, end: 0.4 }] }; };
+    let whisperParams = null;
+    al.svc.client.audio.transcriptions.create = async (p) => { whisper++; const { file, ...rest } = p; whisperParams = JSON.stringify(rest); return { duration: 1.5, words: [{ word: 'Hola', start: 0, end: 0.4 }] }; };
     await al.svc.alignScenes(JOB, [scene(1, { audio_url: audioFile, duration_seconds: 1.5 })]);
     check('defecto: tiempos por Whisper (openai_stt)', whisper === 1 && al.videos.logs[0].provider === 'openai_stt');
+    check('defecto: petición de Whisper idéntica', whisperParams === JSON.stringify({ model: 'whisper-1', language: 'es',
+      response_format: 'verbose_json', timestamp_granularities: ['word'] }), whisperParams);
+    // Renderer con OpenAI: no llama a la alineación (sigue Whisper como hoy)
+    const rcfg = configuration();
+    let alignCalls = 0;
+    const rOpen = new RendererService({ get: (k) => rcfg[k] }, { alignScenes: async () => { alignCalls++; } });
+    await rOpen.ensureWordTimings(JOB, [scene(1, { audio_url: audioFile })]);
+    check('defecto: el renderer no alinea con Google', alignCalls === 0 && rOpen.whisperFallback === true);
     check('defecto: cero peticiones al Google falso', googleReqs().length === 0, googleReqs().length);
   }
 
@@ -506,6 +728,49 @@ async function main() {
     providerCategory('google_vertex', 'image_generation') === 'openai_images' && providerCategory('google_vertex', 'thumbnail_generation') === 'openai_images' &&
     providerCategory('google_vertex', 'audio_alignment') === 'render' && providerCategory('google_vertex', 'generate_script') === 'openai_text' &&
     providerCategory('openai_tts') === 'elevenlabs');
+
+  // ─── 8. costs.service: consultas agrupadas también por operación ───────────
+  {
+    const calls = [];
+    const qb = (rows) => {
+      const proxy = new Proxy({}, {
+        get(_t, name) {
+          if (name === 'getRawMany') return async () => rows.raw;
+          if (name === 'getRawOne') return async () => rows.one;
+          if (name === 'getMany') return async () => rows.jobs;
+          if (name === 'getCount') return async () => rows.jobs.length;
+          if (name === 'then') return undefined;
+          return (...args) => { calls.push([name, ...args]); return proxy; };
+        },
+      });
+      return proxy;
+    };
+    const jobId = 'job-c';
+    const raw = [
+      { job_id: jobId, provider: 'google_vertex', operation: 'image_generation', cost: '0.1', image_count: '2' },
+      { job_id: jobId, provider: 'google_vertex', operation: 'tts', cost: '0.2', image_count: '0' },
+      { job_id: jobId, provider: 'google_vertex', operation: 'generate_script', cost: '0.05', image_count: '0' },
+      { job_id: jobId, provider: 'openai_dalle', operation: 'image_generation', cost: '0.3', image_count: '1' },
+      { job_id: jobId, provider: 'openai_dalle', operation: 'thumbnail_generation', cost: '0.04', image_count: '1' },
+    ];
+    const logRepo = { createQueryBuilder: () => qb({ raw, one: { cnt: '1', total: '0' } }), find: async () => [] };
+    const jobRepo = { createQueryBuilder: () => qb({ jobs: [{ id: jobId, title: 't', status: 'completed', created_at: new Date() }], one: { total: '0' } }) };
+    const costs = new CostsService(logRepo, jobRepo);
+    const vc = await costs.getVideoCosts({});
+    const item = vc.items[0];
+    check('costs SQL: getVideoCosts agrupa por operación', calls.some((c) => c[0] === 'addGroupBy' && c[1] === 'log.operation'));
+    check('costs SQL: conteo de imágenes cuenta Google por operación', calls.some((c) => c[0] === 'addSelect' && /google_vertex' AND log.operation IN/.test(String(c[1]))));
+    check('costs SQL: rubros y conteo de imágenes por job', item && approx(item.breakdown.openai_images, 0.44, 1e-9) && approx(item.breakdown.elevenlabs, 0.2, 1e-9) &&
+      approx(item.breakdown.openai_text, 0.05, 1e-9) && item.ai_images_count === 4, item);
+    calls.length = 0;
+    raw.forEach((r) => { r.date = '2026-12-05'; r.total_cost = r.cost; r.total_input = '100'; r.total_output = '10'; r.call_count = '1'; });
+    const daily2 = await costs.getDailyCosts();
+    check('costs SQL: getDailyCosts agrupa por operación', calls.some((c) => c[0] === 'addGroupBy' && c[1] === 'log.operation'));
+    check('costs SQL: diario por rubro con Google', daily2[0] && approx(daily2[0].breakdown.elevenlabs, 0.2, 1e-9) && approx(daily2[0].breakdown.openai_images, 0.44, 1e-9), daily2);
+    const sum = await costs.getCostSummary();
+    check('costs SQL: resumen con uso de Google (imágenes y tokens)', approx(sum.breakdown.elevenlabs, 0.2, 1e-9) && sum.usage.images_generated === 3 &&
+      sum.usage.text_tokens_input === 100, sum.usage);
+  }
 
   server.close();
   fs.rmSync(TMP, { recursive: true, force: true });

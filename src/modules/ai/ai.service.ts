@@ -13,13 +13,13 @@ import { describePack, UI_PACKS, UiApp } from '../slides/software/ui-packs';
 import { directMotionScenes } from './motion-director';
 import { structureIssues, unsupportedNumbers } from './script-checks';
 import { GoogleProvidersConfig, ProviderChoice } from '../google/google-config';
-import { GoogleChatMessage, GoogleVertexClient, isNonRetryableGoogleError } from '../google/google-vertex.client';
+import { GoogleChatMessage, GoogleVertexClient, isGoogleTruncation, isNonRetryableGoogleError } from '../google/google-vertex.client';
 import { logGoogleUsage } from '../google/google-usage';
 
 type ChatParams = OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming;
 /** Lo que ai.service lee de una respuesta de chat (igual para OpenAI y para el adaptador de Gemini). */
 interface ChatResult {
-  choices: Array<{ message?: { content?: string | null } | null }>;
+  choices: Array<{ message?: { content?: string | null } | null; finish_reason?: string | null }>;
   usage?: { prompt_tokens?: number; completion_tokens?: number };
   model?: string;
 }
@@ -607,11 +607,15 @@ export class AiService {
   }
 
   /**
-   * Llamada de chat por el proveedor elegido. OpenAI: la misma petición de siempre. Google: Gemini en Vertex con
-   * el modelo VIDEOGEN_GEMINI_TEXT_MODEL (también para visión y clasificación), salida JSON y la misma forma de
-   * respuesta que lee el resto del servicio.
+   * Llamada de chat por el proveedor elegido. OpenAI: la misma petición de siempre (el costo lo registra el que
+   * llama, como hoy). Google: Gemini en Vertex con el modelo VIDEOGEN_GEMINI_TEXT_MODEL (también para visión y
+   * clasificación), salida JSON y la misma forma de respuesta; el uso se registra AQUÍ apenas Google responde, aunque
+   * luego la respuesta se descarte (cortada, vacía o JSON inválido). finish_reason se conserva.
    */
-  private async chatCompletion(params: ChatParams): Promise<ChatResult & { provider: ProviderChoice }> {
+  private async chatCompletion(
+    params: ChatParams,
+    ctx: { jobId: string; institutionId: string | null | undefined; operation: string },
+  ): Promise<ChatResult & { provider: ProviderChoice }> {
     if (this.provider !== 'google') {
       const response = await this.client.chat.completions.create(params);
       return Object.assign(response, { provider: 'openai' as const });
@@ -622,11 +626,17 @@ export class AiService {
       temperature: params.temperature ?? undefined,
       maxOutputTokens: params.max_tokens ?? undefined,
       json: params.response_format?.type === 'json_object',
+      onUsage: (u) =>
+        logGoogleUsage(this.videosService, {
+          jobId: ctx.jobId, institutionId: ctx.institutionId, operation: ctx.operation, kind: 'text', model: u.model,
+          inputUnits: u.inputTokens, outputUnits: u.outputTokens, unitType: 'tokens',
+          metadata: { input_tokens: u.inputTokens, output_tokens: u.outputTokens, total_tokens: u.inputTokens + u.outputTokens },
+        }),
     });
     return {
       provider: 'google',
-      model: this.googleCfg!.textModel,
-      choices: [{ message: { content: res.text } }],
+      model: res.model,
+      choices: [{ message: { content: res.text }, finish_reason: res.finishReason }],
       usage: { prompt_tokens: res.usage.inputTokens, completion_tokens: res.usage.outputTokens },
     };
   }
@@ -815,13 +825,28 @@ ${numberedParagraphs(job.content_txt)}`;
   /** Revisión de una imagen con el modelo de visión (JSON), con registro de costo. */
   private async visionCall(job: VideoJob, jpegBase64: string, prompt: string): Promise<Record<string, unknown>> {
     const model = this.configService.get<AppConfig['openai']>('openai')?.visionModel ?? CLASSIFIER_MODEL;
-    const response = await this.chatCompletion({
-      model, temperature: 0, max_tokens: 600, response_format: { type: 'json_object' },
+    const ask = (maxTokens: number) => this.chatCompletion({
+      model, temperature: 0, max_tokens: maxTokens, response_format: { type: 'json_object' },
       messages: [{ role: 'user', content: [
         { type: 'text', text: prompt },
         { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${jpegBase64}`, detail: 'high' } },
       ] }],
-    });
+    }, { jobId: job.id, institutionId: job.institution_id, operation: 'motion_vision' });
+    let response: ChatResult & { provider: ProviderChoice };
+    try {
+      response = await ask(600);
+    } catch (err: unknown) {
+      // Gemini: si el razonamiento se come el presupuesto, se reintenta UNA vez con más; si vuelve a cortarse, la
+      // escena NO se acepta sin revisar (el director la descarta y queda como estaba)
+      if (!isGoogleTruncation(err)) throw err;
+      try {
+        response = await ask(2400);
+      } catch (err2: unknown) {
+        if (!isGoogleTruncation(err2)) throw err2;
+        this.logger.warn(`[AiService] [${job.id}] Revisión visual cortada dos veces (MAX_TOKENS): la escena no se acepta sin revisar`);
+        return { ok: false, problems: ['revisión visual incompleta (respuesta cortada)'] };
+      }
+    }
     await this.logChatUsage(job.id, job.institution_id, 'motion_vision', response.model ?? model, response.usage, response.provider);
     return JSON.parse(response.choices[0]?.message?.content ?? '{}') as Record<string, unknown>;
   }
@@ -835,7 +860,7 @@ ${numberedParagraphs(job.content_txt)}`;
   ): Promise<Record<string, unknown>> {
     const response = await this.chatCompletion({
       model, messages, temperature: 0.3, max_tokens: 4000, response_format: { type: 'json_object' },
-    });
+    }, { jobId: job.id, institutionId: job.institution_id, operation });
     await this.logChatUsage(job.id, job.institution_id, operation, response.model ?? model, response.usage, response.provider);
     return JSON.parse(response.choices[0]?.message?.content ?? '{}') as Record<string, unknown>;
   }
@@ -850,14 +875,8 @@ ${numberedParagraphs(job.content_txt)}`;
   ): Promise<void> {
     const inputTokens = usage?.prompt_tokens ?? 0;
     const outputTokens = usage?.completion_tokens ?? 0;
-    if (provider === 'google') {
-      await logGoogleUsage(this.videosService, {
-        jobId, institutionId, operation, kind: 'text', model: modelName,
-        inputUnits: inputTokens, outputUnits: outputTokens, unitType: 'tokens',
-        metadata: { input_tokens: inputTokens, output_tokens: outputTokens, total_tokens: inputTokens + outputTokens },
-      });
-      return;
-    }
+    // Google: el uso ya se registró en chatCompletion apenas respondió (incluso si luego se descartó)
+    if (provider === 'google') return;
     const price = priceChat(modelName, inputTokens, outputTokens);
     await this.videosService.logApiUsage({
       videoJobId: jobId,
@@ -1091,7 +1110,7 @@ Responde SOLO con el JSON completo corregido.`;
           temperature: attempt === 1 ? 0.7 : 0.3,
           max_tokens: 16000,
           response_format: { type: 'json_object' },
-        });
+        }, { jobId, institutionId, operation });
 
         const rawContent = response.choices[0]?.message?.content ?? '';
         const script = this.parseAndValidateScript(rawContent, jobId);
