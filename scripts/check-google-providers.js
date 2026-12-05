@@ -80,10 +80,10 @@ function pcmSilence(seconds, rate = 24000) {
   return Buffer.alloc(Math.round(seconds * rate) * 2);
 }
 
-function pcmSine(seconds, rate = 24000) {
+function pcmSine(seconds, rate = 24000, amp = 9000) {
   const n = Math.round(seconds * rate);
   const buf = Buffer.alloc(n * 2);
-  for (let i = 0; i < n; i++) buf.writeInt16LE(Math.round(Math.sin((2 * Math.PI * 220 * i) / rate) * 9000), i * 2);
+  for (let i = 0; i < n; i++) buf.writeInt16LE(Math.round(Math.sin((2 * Math.PI * 220 * i) / rate) * amp), i * 2);
   return buf;
 }
 
@@ -563,17 +563,67 @@ async function main() {
     const zbe = ube && zcr(ube.audio_url);
     check('voz: mimeType big-endian respetado (≈ 440 cruces/s)', zbe && zbe > 380 && zbe < 520, zbe);
 
-    // Audio siempre demasiado corto para el texto (30 palabras en 1,5 s): 3 intentos del fragmento y en el último se
-    // acepta con advertencia («reparar, no rechazar»); los 3 cobros quedan registrados
+    // Audio siempre demasiado rápido para el texto (30 palabras en 6 s = 5 pal/s, sobre el mínimo de audio vacío
+    // 4,5 s): 3 intentos del fragmento y en el último se acepta con advertencia; los 3 cobros quedan registrados
     fake.reset();
     videos.updates.length = 0;
     videos.logs.length = 0;
     const words = (n, p = 'palabra') => Array.from({ length: n }, (_, i) => `${p}${i}`).join(' ');
     const longText = words(30);
+    fake.audioReply = () => ({ mimeType: 'audio/L16;codec=pcm;rate=24000', data: pcmSine(6) });
     const vShort = await rejects(() => svc.regenerateScenesAudio(JOB, [scene(6, { narration: longText })]));
     check('voz: fuera de banda 3 veces → se acepta en el último intento (el job no cae)', !vShort && videos.updates.some((u) => u.id === 'scene-6') &&
       googleReqs().length === 3, String(vShort));
     check('voz: los 3 cobros quedan registrados', videos.logs.filter((l) => l.metadata.google_kind === 'tts').length === 3);
+    // Ronda 3: PCM mudo (no vacío) → audio vacío, se reintenta y falla visible; NUNCA se acepta en el último intento
+    for (const [n, sid] of [[6, 'scene-30'], [3, 'scene-31']]) {
+      fake.reset();
+      fake.audioReply = () => ({ mimeType: 'audio/L16;codec=pcm;rate=24000', data: pcmSilence(4) });
+      const vMute = await rejects(() => svc.regenerateScenesAudio(JOB, [scene(Number(sid.slice(6)), { narration: words(n) })]));
+      check(`voz: PCM mudo con ${n} palabras → falla visible tras 3 intentos (no se acepta)`,
+        vMute && /audio (vacío|mudo)/.test(vMute.message) && googleReqs().length === 3 && !videos.updates.some((u) => u.id === sid), String(vMute));
+    }
+    // Voz real muy corta para el texto (12 palabras en 0,5 s < 1,8 s) → vacío, falla (no es «rápido» aceptable)
+    fake.reset();
+    fake.audioReply = () => ({ mimeType: 'audio/L16;codec=pcm;rate=24000', data: pcmSine(0.5) });
+    const vTiny = await rejects(() => svc.regenerateScenesAudio(JOB, [scene(32, { narration: words(12) })]));
+    check('voz: 12 palabras en 0,5 s → audio vacío, falla visible', vTiny && /audio vacío/.test(vTiny.message) && googleReqs().length === 3, String(vTiny));
+    // Mudo el primer intento, voz el segundo → listo con 2 peticiones
+    fake.reset();
+    let mt = 0;
+    fake.audioReply = () => ({ mimeType: 'audio/L16;codec=pcm;rate=24000', data: ++mt === 1 ? pcmSilence(3) : pcmSine(1.5) });
+    await svc.regenerateScenesAudio(JOB, [scene(33, { narration: 'Hola mundo.' })]);
+    check('voz: mudo → se reintenta y la voz del 2º intento se usa', googleReqs().length === 2 && videos.updates.some((u) => u.id === 'scene-33'));
+    // Unidad: umbrales de audio vacío/mudo
+    const { emptyAudioProblem } = require(path.join(BACKEND, 'src/modules/voice/openai-tts.service.ts'));
+    check('voz: vacío por duración (1 palabra < 0,3 s; 10 palabras < 1,5 s)', !!emptyAudioProblem('Hola.', 0.2, -3) &&
+      emptyAudioProblem('Hola.', 0.4, -3) === null && !!emptyAudioProblem(words(10), 1.4, -3) && emptyAudioProblem(words(10), 1.6, -3) === null);
+    check('voz: mudo por volumen (pico < -50 dB o -inf; null = sin medir)', !!emptyAudioProblem('Hola.', 2, -60) &&
+      !!emptyAudioProblem('Hola.', 2, -Infinity) && emptyAudioProblem('Hola.', 2, -20) === null && emptyAudioProblem('Hola.', 2, null) === null &&
+      emptyAudioProblem('', 0, null) === null);
+    // ffprobe o ffmpeg fallan dentro del bucle → error reintentable de ese fragmento (no se mide con 30 s inventados)
+    {
+      const origProbe = svc.probeDurationStrict;
+      let pf = 0;
+      svc.probeDurationStrict = function (f) { return ++pf === 1 ? Promise.reject(new Error('ffprobe simulado')) : origProbe.call(this, f); };
+      fake.reset();
+      fake.audioReply = () => ({ mimeType: 'audio/L16;codec=pcm;rate=24000', data: pcmSine(1.5) });
+      await svc.regenerateScenesAudio(JOB, [scene(34, { narration: 'Hola mundo.' })]);
+      check('voz: ffprobe falla → se reintenta el fragmento', googleReqs().length === 2 && videos.updates.some((u) => u.id === 'scene-34'));
+      svc.probeDurationStrict = function () { return Promise.reject(new Error('ffprobe simulado')); };
+      fake.reset();
+      const vProbe = await rejects(() => svc.regenerateScenesAudio(JOB, [scene(35, { narration: words(30) })]));
+      check('voz: ffprobe falla siempre → falla visible (no se usa 30 s)', vProbe && /ffprobe simulado/.test(vProbe.message) &&
+        googleReqs().length === 3 && !videos.updates.some((u) => u.id === 'scene-35'), String(vProbe));
+      svc.probeDurationStrict = origProbe;
+      const origMp3 = svc.pcmToMp3;
+      let mf = 0;
+      svc.pcmToMp3 = function (...a) { return ++mf === 1 ? Promise.reject(new Error('ffmpeg simulado')) : origMp3.apply(this, a); };
+      fake.reset();
+      await svc.regenerateScenesAudio(JOB, [scene(36, { narration: 'Hola mundo.' })]);
+      check('voz: pcmToMp3 falla → se reintenta el fragmento', googleReqs().length === 2 && videos.updates.some((u) => u.id === 'scene-36'));
+      svc.pcmToMp3 = origMp3;
+    }
     // 12 palabras con 25 s de silencio interno: crudo 0,43 pal/s, recortado ≈ 3 pal/s → se mide recortado → 1 sola petición
     fake.reset();
     fake.audioReply = () => ({ mimeType: 'audio/L16;codec=pcm;rate=24000', data: Buffer.concat([pcmSine(1.5), pcmSilence(25), pcmSine(1.5)]) });

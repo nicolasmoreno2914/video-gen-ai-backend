@@ -25,6 +25,9 @@ import { logGoogleUsage } from '../google/google-usage';
 // - Piso (audio demasiado largo = alucinado/relleno): solo desde 10 palabras y con margen amplio (0,6 pal/s).
 // Fuera de banda se reintenta SOLO ese fragmento; en el último intento el audio se acepta con advertencia
 // («reparar, no rechazar»). Un error del proveedor o un audio vacío sí fallan visibles.
+// Audio VACÍO (nunca se acepta, ni en el último intento): duración recortada menor que
+// max(0,3 s; 0,15 s × palabras) para cualquier fragmento con ≥ 1 palabra, o el fragmento completo por debajo
+// del umbral de silencio (pico < -50 dB medido con volumedetect).
 export const TTS_MIN_WORDS_PER_SECOND = 0.6;
 export const TTS_MAX_WORDS_PER_SECOND = 4.5;
 /** Con menos palabras el techo no es confiable (un «Hola.» puede durar lo que quiera). */
@@ -32,9 +35,32 @@ const TTS_CEILING_MIN_WORDS = 6;
 /** El piso solo se aplica a fragmentos con al menos esta cantidad de palabras. */
 const TTS_FLOOR_MIN_WORDS = 10;
 
+/** Duración mínima absoluta del audio recortado: por debajo es audio vacío, no «rápido». */
+export const TTS_EMPTY_MIN_SECONDS = 0.3;
+export const TTS_EMPTY_SECONDS_PER_WORD = 0.15;
+/** Pico máximo (dB) por debajo del cual el fragmento completo se considera silencio. */
+export const TTS_SILENCE_MAX_DB = -50;
+
+function countWords(text: string): number {
+  return text.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
+}
+
+/**
+ * Audio vacío o mudo (texto con ≥ 1 palabra): null si hay voz. `peakDb` = pico de volumedetect sobre el fragmento
+ * completo (null si no se pudo medir; entonces solo cuenta la duración).
+ */
+export function emptyAudioProblem(text: string, seconds: number, peakDb: number | null): string | null {
+  const words = countWords(text);
+  if (words < 1) return null;
+  const min = Math.max(TTS_EMPTY_MIN_SECONDS, TTS_EMPTY_SECONDS_PER_WORD * words);
+  if (!(seconds >= min)) return `audio vacío: ${seconds.toFixed(2)} s de voz para ${words} palabra(s) (mínimo ${min.toFixed(2)} s)`;
+  if (peakDb != null && peakDb < TTS_SILENCE_MAX_DB) return `audio mudo: pico ${peakDb.toFixed(1)} dB (< ${TTS_SILENCE_MAX_DB} dB)`;
+  return null;
+}
+
 /** Problema de duración del fragmento (texto) o null si está dentro de la banda. */
 export function speechLengthProblem(text: string, seconds: number): string | null {
-  const words = text.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
+  const words = countWords(text);
   if (words < TTS_CEILING_MIN_WORDS) return null;
   const wps = words / Math.max(seconds, 0.01);
   const tooFast = wps > TTS_MAX_WORDS_PER_SECOND;
@@ -327,6 +353,7 @@ export class OpenAiTtsService {
    * Un fragmento: hasta 3 intentos. 429/5xx/red/audio vacío o cortado → reintento (espera más larga en 429, como hoy);
    * agotados → lanza (falla visible). 400/403/bloqueo/config rota → lanza sin reintentar. Duración fuera de banda
    * (medida tras recortar silencios) → reintento de ESTE fragmento; en el último intento se acepta con advertencia.
+   * Audio vacío o mudo (emptyAudioProblem) y fallas de ffmpeg/ffprobe → reintento; agotados → lanza, nunca se acepta.
    * Devuelve el MP3 ya recortado.
    */
   private async synthesizeFragmentGoogle(
@@ -372,14 +399,31 @@ export class OpenAiTtsService {
         continue;
       }
 
-      const mp3 = await this.pcmToMp3(res.pcm, res.sampleRate, res.bigEndian, tmpBase);
-      // Se mide sobre el audio recortado (mismo recorte que se usa al publicar)
+      // Conversión, recorte y medición: si ffmpeg/ffprobe fallan es un error reintentable de ESTE fragmento
+      // (nunca se mide con una duración inventada)
       const file = `${tmpBase}.trim.mp3`;
-      fs.writeFileSync(file, mp3);
       try {
-        await this.capInternalSilences(file);
-        const trimmed = fs.readFileSync(file);
-        const seconds = await this.getAudioDuration(file);
+        const mp3 = await this.pcmToMp3(res.pcm, res.sampleRate, res.bigEndian, tmpBase);
+        fs.writeFileSync(file, mp3);
+        // Mudo entero (antes de recortar: el recorte de un audio mudo deja un MP3 sin tramas que ffprobe no mide)
+        const peakDb = await this.measurePeakDb(file);
+        const mute = emptyAudioProblem(part, Infinity, peakDb);
+        let empty = mute;
+        let trimmed = Buffer.alloc(0);
+        let seconds = 0;
+        if (!mute) {
+          // Se mide sobre el audio recortado (mismo recorte que se usa al publicar)
+          await this.capInternalSilences(file);
+          trimmed = fs.readFileSync(file);
+          seconds = await this.probeDurationStrict(file);
+          empty = emptyAudioProblem(part, seconds, peakDb);
+        }
+        if (empty) {
+          // Nunca se acepta, ni en el último intento
+          lastError = empty;
+          this.logger.warn(`[OpenAiTtsService] [${job.id}] ${label} intento ${attempt}/3: ${empty}, se repite este fragmento`);
+          continue;
+        }
         const problem = speechLengthProblem(part, seconds);
         if (!problem) return trimmed;
         if (attempt === 3) {
@@ -388,7 +432,12 @@ export class OpenAiTtsService {
           );
           return trimmed;
         }
+        lastError = problem;
         this.logger.warn(`[OpenAiTtsService] [${job.id}] ${label} intento ${attempt}/3: duración incoherente (${problem}), se repite este fragmento`);
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        lastError = msg;
+        this.logger.warn(`[OpenAiTtsService] [${job.id}] ${label} intento ${attempt}/3: no se pudo procesar el audio (${msg})`);
       } finally {
         fs.rmSync(file, { force: true });
       }
@@ -489,6 +538,33 @@ export class OpenAiTtsService {
         (err) => (err ? reject(err) : resolve()));
     });
     tmp.forEach((f) => fs.rmSync(f, { force: true }));
+  }
+
+  /** Duración con ffprobe; si falla o no es un número, lanza (no se inventa una duración). Solo voz Google. */
+  private probeDurationStrict(filePath: string): Promise<number> {
+    return new Promise((resolve, reject) => {
+      childProcess.execFile('ffprobe', ['-v', 'quiet', '-print_format', 'json', '-show_format', filePath], (err, stdout) => {
+        if (err) return reject(new Error(`ffprobe no pudo medir el audio: ${err.message}`));
+        try {
+          const d = parseFloat((JSON.parse(stdout) as { format?: { duration?: string } }).format?.duration ?? '');
+          if (Number.isFinite(d) && d >= 0) return resolve(d);
+        } catch { /* cae al rechazo */ }
+        reject(new Error('ffprobe no devolvió una duración válida'));
+      });
+    });
+  }
+
+  /** Pico (dB) del fragmento con volumedetect; null si no se pudo medir. Silencio digital = -Infinity. */
+  private measurePeakDb(filePath: string): Promise<number | null> {
+    return new Promise((resolve) => {
+      childProcess.execFile('ffmpeg', ['-hide_banner', '-nostats', '-i', filePath, '-af', 'volumedetect', '-f', 'null', '-'],
+        (err, _stdout, stderr) => {
+          if (err) return resolve(null);
+          const m = /max_volume:\s*(-?inf|-?[0-9.]+)\s*dB/i.exec(String(stderr));
+          if (!m) return resolve(null);
+          resolve(/inf/i.test(m[1]) ? (m[1].startsWith('-') ? -Infinity : Infinity) : parseFloat(m[1]));
+        });
+    });
   }
 
   private getAudioDuration(filePath: string): Promise<number> {
