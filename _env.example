@@ -177,3 +177,26 @@ VIDEOGEN_WEBHOOK_SECRET=change_me_in_production
 #   false → producción real. REQUIERE que processProductionBatch esté conectado
 #           al pipeline de generación (ver docs/DEPLOY_CONTABO_VIDEOGEN.md §Pendientes).
 VIDEOGEN_TEST_MODE=false
+
+# ─── Google (Gemini en Vertex AI / Speech-to-Text v2) — bloque C, 2026-12 ────
+# Interruptor por pieza: vacío u "openai" = hoy (OpenAI); "google" = Vertex. Otro valor → el proceso no arranca.
+# VIDEOGEN_SCRIPT_PROVIDER=
+# VIDEOGEN_IMAGE_PROVIDER=
+# VIDEOGEN_VOICE_PROVIDER=
+# VIDEOGEN_STT_PROVIDER=
+# Cuenta de servicio (ruta al JSON, permisos 600, solo en el servidor). Proyecto/región opcionales.
+# GOOGLE_APPLICATION_CREDENTIALS=
+# GEMINI_VERTEX_PROJECT=
+# GEMINI_VERTEX_LOCATION=global
+# Modelos y voz (defaults entre paréntesis)
+# VIDEOGEN_GEMINI_TEXT_MODEL=      (gemini-3.8-flash)
+# VIDEOGEN_GEMINI_IMAGE_MODEL=     (gemini-nano-banana-2.1)
+# VIDEOGEN_GEMINI_TTS_MODEL=       (gemini-3.8-flash-lite-tts)
+# GEMINI_TTS_VOICE=                (Kore)
+# VIDEOGEN_GOOGLE_STT_MODEL=       (long)
+# VIDEOGEN_GOOGLE_STT_LOCATION=    (global)
+# VIDEOGEN_GOOGLE_STT_LANGUAGE=    (es-US)
+# Overrides SOLO para pruebas (127.0.0.1/localhost) — en producción dejarlas vacías:
+# GEMINI_VERTEX_BASE_URL=
+# GOOGLE_OAUTH_TOKEN_URL=
+# GOOGLE_STT_BASE_URL=

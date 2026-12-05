@@ -12,6 +12,17 @@ import { resolveUiDemo } from '../slides/software/ui-demo';
 import { describePack, UI_PACKS, UiApp } from '../slides/software/ui-packs';
 import { directMotionScenes } from './motion-director';
 import { structureIssues, unsupportedNumbers } from './script-checks';
+import { GoogleProvidersConfig, ProviderChoice } from '../google/google-config';
+import { GoogleChatMessage, GoogleVertexClient, isNonRetryableGoogleError } from '../google/google-vertex.client';
+import { logGoogleUsage } from '../google/google-usage';
+
+type ChatParams = OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming;
+/** Lo que ai.service lee de una respuesta de chat (igual para OpenAI y para el adaptador de Gemini). */
+interface ChatResult {
+  choices: Array<{ message?: { content?: string | null } | null }>;
+  usage?: { prompt_tokens?: number; completion_tokens?: number };
+  model?: string;
+}
 
 const VALID_LAYOUTS = new Set<LayoutType>([
   'cover', 'guiding_question', 'big_stat', 'content_split', 'hierarchy_diagram', 'process_steps', 'comparison',
@@ -573,6 +584,10 @@ export class AiService {
   private readonly logger = new Logger(AiService.name);
   private readonly client: OpenAI;
   private readonly model: string;
+  /** VIDEOGEN_SCRIPT_PROVIDER: openai (defecto, igual que hoy) o google (Gemini en Vertex). */
+  private readonly provider: ProviderChoice;
+  private readonly googleCfg: GoogleProvidersConfig | null;
+  private readonly google: GoogleVertexClient | null;
 
   constructor(
     private readonly configService: ConfigService<AppConfig>,
@@ -581,10 +596,43 @@ export class AiService {
     const apiKey = this.configService.get<AppConfig['openai']>('openai')?.apiKey ?? '';
     this.model = this.configService.get<AppConfig['openai']>('openai')?.model ?? 'gpt-4o';
     this.client = new OpenAI({ apiKey });
+    this.googleCfg = this.configService.get<AppConfig['google']>('google') ?? null;
+    this.provider = this.googleCfg?.scriptProvider ?? 'openai';
+    this.google = this.provider === 'google' ? new GoogleVertexClient(process.env) : null;
+  }
+
+  /** Modelo que realmente escribe el guion (para logs). */
+  private get scriptModel(): string {
+    return this.provider === 'google' ? this.googleCfg!.textModel : this.model;
+  }
+
+  /**
+   * Llamada de chat por el proveedor elegido. OpenAI: la misma petición de siempre. Google: Gemini en Vertex con
+   * el modelo VIDEOGEN_GEMINI_TEXT_MODEL (también para visión y clasificación), salida JSON y la misma forma de
+   * respuesta que lee el resto del servicio.
+   */
+  private async chatCompletion(params: ChatParams): Promise<ChatResult & { provider: ProviderChoice }> {
+    if (this.provider !== 'google') {
+      const response = await this.client.chat.completions.create(params);
+      return Object.assign(response, { provider: 'openai' as const });
+    }
+    const res = await this.google!.generateText({
+      model: this.googleCfg!.textModel,
+      messages: params.messages as unknown as GoogleChatMessage[],
+      temperature: params.temperature ?? undefined,
+      maxOutputTokens: params.max_tokens ?? undefined,
+      json: params.response_format?.type === 'json_object',
+    });
+    return {
+      provider: 'google',
+      model: this.googleCfg!.textModel,
+      choices: [{ message: { content: res.text } }],
+      usage: { prompt_tokens: res.usage.inputTokens, completion_tokens: res.usage.outputTokens },
+    };
   }
 
   async generateScript(job: VideoJob): Promise<GeneratedScript> {
-    this.logger.log(`[AiService] [${job.id}] Generando guion con ${this.model}`);
+    this.logger.log(`[AiService] [${job.id}] Generando guion con ${this.scriptModel}`);
 
     // Objetivo de longitud según el capítulo: sin él, el modelo resume de más (escenas de ~35 palabras)
     const sourceWords = job.content_txt.split(/\s+/).filter(Boolean).length;
@@ -767,14 +815,14 @@ ${numberedParagraphs(job.content_txt)}`;
   /** Revisión de una imagen con el modelo de visión (JSON), con registro de costo. */
   private async visionCall(job: VideoJob, jpegBase64: string, prompt: string): Promise<Record<string, unknown>> {
     const model = this.configService.get<AppConfig['openai']>('openai')?.visionModel ?? CLASSIFIER_MODEL;
-    const response = await this.client.chat.completions.create({
+    const response = await this.chatCompletion({
       model, temperature: 0, max_tokens: 600, response_format: { type: 'json_object' },
       messages: [{ role: 'user', content: [
         { type: 'text', text: prompt },
         { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${jpegBase64}`, detail: 'high' } },
       ] }],
     });
-    await this.logChatUsage(job.id, job.institution_id, 'motion_vision', response.model ?? model, response.usage);
+    await this.logChatUsage(job.id, job.institution_id, 'motion_vision', response.model ?? model, response.usage, response.provider);
     return JSON.parse(response.choices[0]?.message?.content ?? '{}') as Record<string, unknown>;
   }
 
@@ -785,10 +833,10 @@ ${numberedParagraphs(job.content_txt)}`;
     operation: string,
     model = this.model,
   ): Promise<Record<string, unknown>> {
-    const response = await this.client.chat.completions.create({
+    const response = await this.chatCompletion({
       model, messages, temperature: 0.3, max_tokens: 4000, response_format: { type: 'json_object' },
     });
-    await this.logChatUsage(job.id, job.institution_id, operation, response.model ?? model, response.usage);
+    await this.logChatUsage(job.id, job.institution_id, operation, response.model ?? model, response.usage, response.provider);
     return JSON.parse(response.choices[0]?.message?.content ?? '{}') as Record<string, unknown>;
   }
 
@@ -798,9 +846,18 @@ ${numberedParagraphs(job.content_txt)}`;
     operation: string,
     modelName: string,
     usage: { prompt_tokens?: number; completion_tokens?: number } | undefined,
+    provider: ProviderChoice = 'openai',
   ): Promise<void> {
     const inputTokens = usage?.prompt_tokens ?? 0;
     const outputTokens = usage?.completion_tokens ?? 0;
+    if (provider === 'google') {
+      await logGoogleUsage(this.videosService, {
+        jobId, institutionId, operation, kind: 'text', model: modelName,
+        inputUnits: inputTokens, outputUnits: outputTokens, unitType: 'tokens',
+        metadata: { input_tokens: inputTokens, output_tokens: outputTokens, total_tokens: inputTokens + outputTokens },
+      });
+      return;
+    }
     const price = priceChat(modelName, inputTokens, outputTokens);
     await this.videosService.logApiUsage({
       videoJobId: jobId,
@@ -1028,7 +1085,7 @@ Responde SOLO con el JSON completo corregido.`;
 
     for (let attempt = 1; attempt <= 3; attempt++) {
       try {
-        const response = await this.client.chat.completions.create({
+        const response = await this.chatCompletion({
           model: this.model,
           messages,
           temperature: attempt === 1 ? 0.7 : 0.3,
@@ -1039,12 +1096,14 @@ Responde SOLO con el JSON completo corregido.`;
         const rawContent = response.choices[0]?.message?.content ?? '';
         const script = this.parseAndValidateScript(rawContent, jobId);
 
-        await this.logChatUsage(jobId, institutionId, operation, response.model ?? this.model, response.usage);
+        await this.logChatUsage(jobId, institutionId, operation, response.model ?? this.model, response.usage, response.provider);
 
         return script;
       } catch (err: unknown) {
         lastError = err instanceof Error ? err : new Error(String(err));
         this.logger.warn(`[AiService] [${jobId}] ${operation} intento ${attempt}/3: ${lastError.message}`);
+        // Google 400/403/config rota: no se reintenta (falla visible, nunca se cambia a OpenAI)
+        if (isNonRetryableGoogleError(err)) break;
         if (attempt < 3) await this.sleep(2000);
       }
     }

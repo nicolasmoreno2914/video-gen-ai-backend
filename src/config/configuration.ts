@@ -1,4 +1,5 @@
 import { DEFAULT_OPENAI_TTS_INSTRUCTIONS, DEFAULT_OPENAI_TTS_MODEL } from '../modules/voice/openai-tts.constants';
+import { GoogleProvidersConfig, loadGoogleProvidersConfig } from '../modules/google/google-config';
 
 export interface AppConfig {
   port: number;
@@ -37,6 +38,8 @@ export interface AppConfig {
     ttsModel: string;
     ttsInstructions: string;
   };
+  /** Proveedor por pieza (openai por defecto) y modelos de Google (Vertex / Speech-to-Text v2). */
+  google: GoogleProvidersConfig;
   youtube: {
     clientId: string;
     clientSecret: string;
@@ -122,6 +125,9 @@ export default (): AppConfig => ({
     ttsModel: process.env.OPENAI_TTS_MODEL?.trim() || DEFAULT_OPENAI_TTS_MODEL,
     ttsInstructions: process.env.OPENAI_TTS_INSTRUCTIONS?.trim() || DEFAULT_OPENAI_TTS_INSTRUCTIONS,
   },
+  // Lanza al arrancar si un interruptor VIDEOGEN_*_PROVIDER es inválido, si una override de Google apunta a un host no
+  // permitido, o si alguna pieza usa Google y falta la cuenta de servicio de Vertex.
+  google: loadGoogleProvidersConfig(process.env),
   youtube: {
     clientId: process.env.YOUTUBE_CLIENT_ID ?? '',
     clientSecret: process.env.YOUTUBE_CLIENT_SECRET ?? '',

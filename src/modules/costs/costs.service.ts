@@ -123,7 +123,18 @@ function emptyBreakdown(): CostBreakdown {
   };
 }
 
-function providerCategory(provider: string): keyof CostBreakdown {
+// Google Vertex (`google_vertex`) es un solo proveedor para varias piezas: el rubro sale de la operación.
+const GOOGLE_IMAGE_OPERATIONS = new Set(['image_generation', 'thumbnail_generation']);
+
+function googleCategory(operation: string | null | undefined): keyof CostBreakdown {
+  if (operation === 'tts') return 'elevenlabs';
+  if (operation && GOOGLE_IMAGE_OPERATIONS.has(operation)) return 'openai_images';
+  if (operation === 'audio_alignment') return 'render';
+  return 'openai_text';
+}
+
+export function providerCategory(provider: string, operation?: string | null): keyof CostBreakdown {
+  if (provider === 'google_vertex') return googleCategory(operation);
   return PROVIDER_CATEGORY[provider] ?? 'render';
 }
 
@@ -239,10 +250,17 @@ export class CostsService {
       const inputUnits = parseInt(row.total_input, 10) || 0;
       const outputUnits = parseInt(row.total_output, 10) || 0;
       const calls = parseInt(row.call_count, 10) || 0;
-      const cat = providerCategory(row.provider);
+      const cat = providerCategory(row.provider, row.operation);
       breakdown[cat] += cost;
 
-      if (row.provider === 'openai_chat' || row.provider === 'anthropic') {
+      if (row.provider === 'google_vertex') {
+        if (cat === 'openai_text') {
+          usage.text_tokens_input += inputUnits;
+          usage.text_tokens_output += outputUnits;
+        } else if (cat === 'openai_images') {
+          usage.images_generated += calls;
+        }
+      } else if (row.provider === 'openai_chat' || row.provider === 'anthropic') {
         usage.text_tokens_input += inputUnits;
         usage.text_tokens_output += outputUnits;
       } else if (row.provider === 'openai_dalle') {
@@ -319,12 +337,18 @@ export class CostsService {
       .createQueryBuilder('log')
       .select('log.video_job_id', 'job_id')
       .addSelect('log.provider', 'provider')
+      .addSelect('log.operation', 'operation')
       .addSelect('SUM(COALESCE(log.estimated_cost, 0))', 'cost')
-      .addSelect("SUM(CASE WHEN log.provider = 'openai_dalle' THEN COALESCE(log.input_units, 0) ELSE 0 END)", 'image_count')
+      .addSelect(
+        "SUM(CASE WHEN log.provider = 'openai_dalle' THEN COALESCE(log.input_units, 0) " +
+        "WHEN log.provider = 'google_vertex' AND log.operation IN ('image_generation', 'thumbnail_generation') THEN 1 ELSE 0 END)",
+        'image_count',
+      )
       .where('log.video_job_id IN (:...jobIds)', { jobIds })
       .groupBy('log.video_job_id')
       .addGroupBy('log.provider')
-      .getRawMany<{ job_id: string; provider: string; cost: string; image_count: string }>();
+      .addGroupBy('log.operation')
+      .getRawMany<{ job_id: string; provider: string; operation: string; cost: string; image_count: string }>();
 
     // Build cost map + image count per job
     const costMap = new Map<string, CostBreakdown>();
@@ -335,10 +359,11 @@ export class CostsService {
         imageCountMap.set(row.job_id, 0);
       }
       const bd = costMap.get(row.job_id)!;
-      const cat = providerCategory(row.provider);
+      const cat = providerCategory(row.provider, row.operation);
       bd[cat] += parseFloat(row.cost) || 0;
-      if (row.provider === 'openai_dalle') {
-        imageCountMap.set(row.job_id, parseInt(row.image_count, 10) || 0);
+      if (row.provider === 'openai_dalle' || row.provider === 'google_vertex') {
+        // Ahora hay una fila por operación: se suman (antes había una sola fila de openai_dalle por job)
+        imageCountMap.set(row.job_id, (imageCountMap.get(row.job_id) ?? 0) + (parseInt(row.image_count, 10) || 0));
       }
     }
 
@@ -390,7 +415,7 @@ export class CostsService {
     const breakdown = emptyBreakdown();
     const usageLogs: ApiUsageLogRow[] = logs.map((log) => {
       const cost = Number(log.estimated_cost) || 0;
-      const cat = providerCategory(log.provider);
+      const cat = providerCategory(log.provider, log.operation);
       breakdown[cat] += cost;
       return {
         id: log.id,
@@ -470,7 +495,7 @@ export class CostsService {
     const totals = emptyBreakdown();
     const providers: ProviderStat[] = rows.map((row) => {
       const cost = parseFloat(row.total_cost) || 0;
-      const cat = providerCategory(row.provider);
+      const cat = providerCategory(row.provider, row.operation);
       totals[cat] += cost;
       return {
         provider: row.provider,
@@ -503,11 +528,13 @@ export class CostsService {
     const rows = await qb
       .select("DATE(log.created_at)", 'date')
       .addSelect('log.provider', 'provider')
+      .addSelect('log.operation', 'operation')
       .addSelect('SUM(COALESCE(log.estimated_cost, 0))', 'total_cost')
       .groupBy("DATE(log.created_at)")
       .addGroupBy('log.provider')
+      .addGroupBy('log.operation')
       .orderBy("DATE(log.created_at)", 'ASC')
-      .getRawMany<{ date: string; provider: string; total_cost: string }>();
+      .getRawMany<{ date: string; provider: string; operation: string; total_cost: string }>();
 
     // Aggregate into per-date map
     const dateMap = new Map<string, CostBreakdown>();
@@ -519,7 +546,7 @@ export class CostsService {
         dateMap.set(dateKey, emptyBreakdown());
       }
       const bd = dateMap.get(dateKey)!;
-      const cat = providerCategory(row.provider);
+      const cat = providerCategory(row.provider, row.operation);
       bd[cat] += parseFloat(row.total_cost) || 0;
     }
 
@@ -568,7 +595,7 @@ export class CostsService {
 
     const breakdown = emptyBreakdown();
     for (const log of logs) {
-      const cat = providerCategory(log.provider);
+      const cat = providerCategory(log.provider, log.operation);
       breakdown[cat] += Number(log.estimated_cost) || 0;
     }
 

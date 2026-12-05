@@ -15,6 +15,9 @@ import {
   ttsModelSupportsInstructions,
 } from './openai-tts.constants';
 import { priceOpenAiTts } from '../costs/cost-config';
+import { GoogleProvidersConfig, ProviderChoice } from '../google/google-config';
+import { GoogleVertexClient, isNonRetryableGoogleError } from '../google/google-vertex.client';
+import { logGoogleUsage } from '../google/google-usage';
 
 /** Marca del guion que se convierte en silencio real. */
 export const PAUSE_MARKER = '[PAUSA]';
@@ -40,6 +43,10 @@ export class OpenAiTtsService {
   private readonly defaultModel: string;
   private readonly instructions: string;
   private readonly limit = pLimit(3);
+  /** VIDEOGEN_VOICE_PROVIDER: openai (defecto, igual que hoy) o google (Gemini TTS en Vertex). */
+  private readonly provider: ProviderChoice;
+  private readonly googleCfg: GoogleProvidersConfig | null;
+  private readonly google: GoogleVertexClient | null;
 
   constructor(
     private readonly configService: ConfigService<AppConfig>,
@@ -47,6 +54,9 @@ export class OpenAiTtsService {
   ) {
     const cfg = this.configService.get<AppConfig['openai']>('openai')!;
     this.apiKey = cfg.apiKey;
+    this.googleCfg = this.configService.get<AppConfig['google']>('google') ?? null;
+    this.provider = this.googleCfg?.voiceProvider ?? 'openai';
+    this.google = this.provider === 'google' ? new GoogleVertexClient(process.env) : null;
     this.defaultModel = cfg.ttsModel || DEFAULT_OPENAI_TTS_MODEL;
     this.instructions = cfg.ttsInstructions;
     this.basePath =
@@ -59,15 +69,14 @@ export class OpenAiTtsService {
     scenes: VideoScene[],
     opts: OpenAiTtsOpts = {},
   ): Promise<void> {
-    const voice = this.resolveVoice(job, opts.voice);
-    const model = opts.model ?? this.defaultModel;
+    const { voice, model } = this.resolveVoiceAndModel(job, opts);
 
     this.logger.log(
       `[OpenAiTtsService] [${job.id}] Generando audio para ${scenes.length} escenas ` +
       `(voice=${voice}, model=${model})`,
     );
 
-    if (!this.apiKey) {
+    if (this.provider !== 'google' && !this.apiKey) {
       throw new Error(
         'OpenAI TTS: OPENAI_API_KEY no configurada en el servidor. ' +
         'Agrega la variable de entorno y reinicia el servicio.',
@@ -103,8 +112,7 @@ export class OpenAiTtsService {
   ): Promise<void> {
     if (scenes.length === 0) return;
 
-    const voice = this.resolveVoice(job, opts.voice);
-    const model = opts.model ?? this.defaultModel;
+    const { voice, model } = this.resolveVoiceAndModel(job, opts);
 
     this.logger.log(
       `[OpenAiTtsService] [${job.id}] Regenerando audio para ${scenes.length} escenas ` +
@@ -130,6 +138,7 @@ export class OpenAiTtsService {
     model: string,
     audioDir: string,
   ): Promise<void> {
+    if (this.provider === 'google') return this.generateSceneAudioGoogle(job, scene, voice, model, audioDir);
     const outputPath = path.join(audioDir, `scene_${scene.scene_order}.mp3`);
     // [PAUSA] en el guion = silencio real (escenas de práctica: tiempo para pensar)
     const parts = (scene.narration ?? '').split(PAUSE_MARKER).map((p) => p.trim()).filter(Boolean);
@@ -236,6 +245,115 @@ export class OpenAiTtsService {
     throw new Error(
       `OpenAI TTS: no se pudo generar audio para escena ${scene.scene_order} después de 3 intentos`,
     );
+  }
+
+  /** Voz y modelo efectivos. Con Google, las voces/modelos de OpenAI (tts_voice/tts_model) no aplican: se usa el env. */
+  private resolveVoiceAndModel(job: VideoJob, opts: OpenAiTtsOpts): { voice: string; model: string } {
+    if (this.provider === 'google') {
+      if (opts.voice || opts.model) {
+        this.logger.log(
+          `[OpenAiTtsService] [${job.id}] Voz Google: se ignoran tts_voice/tts_model de OpenAI ` +
+          `(se usa GEMINI_TTS_VOICE / VIDEOGEN_GEMINI_TTS_MODEL)`,
+        );
+      }
+      return { voice: this.googleCfg!.ttsVoice, model: this.googleCfg!.ttsModel };
+    }
+    return { voice: this.resolveVoice(job, opts.voice), model: opts.model ?? this.defaultModel };
+  }
+
+  /**
+   * Gemini TTS (un solo hablante): PCM L16 24 kHz → MP3 con el mismo ffmpeg, mismos recortes de silencio y misma
+   * pausa real para [PAUSA]; la duración se mide igual que con OpenAI. 429/5xx/red → 3 intentos (espera más larga
+   * en 429, como hoy); 400/403/config rota → lanza sin reintentar (falla visible).
+   */
+  private async generateSceneAudioGoogle(
+    job: VideoJob,
+    scene: VideoScene,
+    voice: string,
+    model: string,
+    audioDir: string,
+  ): Promise<void> {
+    const outputPath = path.join(audioDir, `scene_${scene.scene_order}.mp3`);
+    const parts = (scene.narration ?? '').split(PAUSE_MARKER).map((p) => p.trim()).filter(Boolean);
+    const text = parts.join(' ');
+    if (!parts.length) {
+      throw new Error(`Voz Google: la escena ${scene.scene_order} no tiene narración`);
+    }
+
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      try {
+        const buffers: Buffer[] = [];
+        let inputTokens = 0;
+        let outputTokens = 0;
+        for (const part of parts) {
+          const res = await this.google!.synthesizeSpeech({ model, voice, text: part });
+          inputTokens += res.usage.inputTokens;
+          outputTokens += res.usage.outputTokens;
+          await logGoogleUsage(this.videosService, {
+            jobId: job.id,
+            institutionId: job.institution_id,
+            operation: 'tts',
+            kind: 'tts',
+            model,
+            inputUnits: res.usage.inputTokens,
+            outputUnits: res.usage.outputTokens,
+            unitType: 'tokens',
+            metadata: { characters: part.length, voice, scene_order: scene.scene_order, attempt },
+          });
+          buffers.push(await this.pcmToMp3(res.pcm, res.sampleRate, `${outputPath}.pcm`));
+        }
+
+        if (buffers.length === 1) {
+          fs.writeFileSync(outputPath, buffers[0]);
+          await this.capInternalSilences(outputPath);
+        } else await this.joinWithSilence(buffers, outputPath, PAUSE_SECONDS);
+
+        const durationSeconds = await this.getAudioDuration(outputPath);
+        await this.videosService.updateScene(scene.id, {
+          audio_url: outputPath,
+          duration_seconds: durationSeconds,
+        });
+        this.logger.log(
+          `[OpenAiTtsService] [${job.id}] Escena ${scene.scene_order}: ` +
+          `${durationSeconds.toFixed(1)}s de audio (Google/${voice}, ${inputTokens}+${outputTokens} tokens, ${text.length} chars)`,
+        );
+        return;
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        const status = (err as { status?: number | null })?.status ?? null;
+        if (isNonRetryableGoogleError(err)) {
+          throw new Error(`Voz Google error en escena ${scene.scene_order} (no reintentable): ${msg}`);
+        }
+        this.logger.warn(
+          `[OpenAiTtsService] [${job.id}] Escena ${scene.scene_order} intento ${attempt}/3 [Google ${status ?? 'err'}]: ${msg}`,
+        );
+        if (attempt < 3) await this.sleep((status === 429 ? 15000 : 3000) * attempt);
+      }
+    }
+
+    throw new Error(
+      `Voz Google: no se pudo generar audio para escena ${scene.scene_order} después de 3 intentos`,
+    );
+  }
+
+  /** PCM L16 mono → MP3 128k (mismo bitrate que el resto del servicio). */
+  private async pcmToMp3(pcm: Buffer, sampleRate: number, tmpBase: string): Promise<Buffer> {
+    const pcmFile = `${tmpBase}.raw`;
+    const mp3File = `${tmpBase}.mp3`;
+    fs.writeFileSync(pcmFile, pcm);
+    try {
+      await new Promise<void>((resolve, reject) => {
+        childProcess.execFile(
+          'ffmpeg',
+          ['-y', '-loglevel', 'error', '-f', 's16le', '-ar', String(sampleRate), '-ac', '1', '-i', pcmFile, '-b:a', '128k', mp3File],
+          (err) => (err ? reject(new Error(`ffmpeg no pudo convertir el PCM de Gemini: ${err.message}`)) : resolve()),
+        );
+      });
+      return fs.readFileSync(mp3File);
+    } finally {
+      fs.rmSync(pcmFile, { force: true });
+      fs.rmSync(mp3File, { force: true });
+    }
   }
 
   private resolveVoice(job: VideoJob, override?: string): string {

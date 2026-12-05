@@ -224,6 +224,83 @@ export function priceModalGpu(
   return result(Math.max(0, containerSeconds) * perSecond, false);
 }
 
+// ─── Google Vertex AI / Speech-to-Text (proveedor `google_vertex`) ───────────
+// Fuente (consultada 2026-12-05): https://cloud.google.com/gemini-enterprise-agent-platform/generative-ai/pricing
+// (antes https://cloud.google.com/vertex-ai/generative-ai/pricing), tabla Standard PayGo, endpoint global.
+// USD por 1M de unidades. Las tarifas «introductorias» rigen hasta 2026-12-31; desde 2027-01-01 rige `from2027`.
+// `null` = precio NO confirmado en la fuente oficial: el log queda con costo null + advertencia (nunca se inventa).
+
+export type GoogleUsageKind = 'text' | 'image' | 'tts' | 'stt';
+
+interface GoogleRates {
+  /** Entrada (texto/imagen/audio) por 1M tokens. */
+  input: number | null;
+  /** Salida por 1M tokens (texto+razonamiento, tokens de imagen o de audio según el modelo). */
+  output: number | null;
+}
+
+const GOOGLE_VERTEX_MODELS: Record<
+  string,
+  { kind: GoogleUsageKind; until2026: GoogleRates; from2027: GoogleRates; verified: boolean }
+> = {
+  // Gemini 3.8 Flash: $0.75 / $3.75 (introductorio, Standard, global) → $1.50 / $7.50 desde 2027-01-01
+  'gemini-3.8-flash': { kind: 'text', until2026: { input: 0.75, output: 3.75 }, from2027: { input: 1.5, output: 7.5 }, verified: true },
+  // Gemini Nano Banana 2.1: entrada $1.50 / 1M; salida de imagen $30 / 1M tokens de imagen (~1120 tokens ≈ $0.034 a 1K)
+  'gemini-nano-banana-2.1': { kind: 'image', until2026: { input: 1.5, output: 30 }, from2027: { input: 1.5, output: 30 }, verified: true },
+  // Gemini 3.8 Flash-Lite TTS (Preview): texto $0.50, audio $6.00 «/ 1,000,000 count» → $1.00 / $12.00 desde 2027.
+  // La tabla dice «count» sin aclarar tokens vs caracteres: se asume tokens (usageMetadata) → verified=false.
+  'gemini-3.8-flash-lite-tts': { kind: 'tts', until2026: { input: 0.5, output: 6 }, from2027: { input: 1, output: 12 }, verified: false },
+};
+
+// Speech-to-Text v2 (`long`, por segundo de audio): la página https://cloud.google.com/speech-to-text/pricing no se
+// pudo leer completa el 2026-12-05 → sin precio confirmado (null).
+const GOOGLE_STT_USD_PER_MINUTE: Record<string, number | null> = {
+  long: null,
+};
+
+export interface GooglePriceResult {
+  cost: number | null;
+  pricing: { version: string; verified: boolean; fallback: boolean; missing: boolean; source: string };
+}
+
+const GOOGLE_PRICING_SOURCE = 'https://cloud.google.com/gemini-enterprise-agent-platform/generative-ai/pricing';
+const GOOGLE_STT_PRICING_SOURCE = 'https://cloud.google.com/speech-to-text/pricing';
+const warnedMissing = new Set<string>();
+
+function missingGooglePrice(model: string, source: string): GooglePriceResult {
+  if (!warnedMissing.has(model)) {
+    warnedMissing.add(model);
+    // eslint-disable-next-line no-console
+    console.warn(`[CostConfig] Precio de Google no confirmado para "${model}": el uso se registra con costo null`);
+  }
+  return { cost: null, pricing: { version: PRICING_VERSION, verified: false, fallback: true, missing: true, source } };
+}
+
+/**
+ * Costo de una llamada a Google. `inputUnits`/`outputUnits` son tokens (texto, imagen, TTS) o segundos de audio (STT,
+ * solo `inputUnits`). `at` decide la tarifa vigente (introductoria hasta 2026-12-31).
+ */
+export function priceGoogleVertex(
+  kind: GoogleUsageKind,
+  model: string,
+  inputUnits: number,
+  outputUnits: number,
+  at: Date = new Date(),
+): GooglePriceResult {
+  if (kind === 'stt') {
+    const perMinute = GOOGLE_STT_USD_PER_MINUTE[model];
+    if (perMinute == null) return missingGooglePrice(`stt:${model}`, GOOGLE_STT_PRICING_SOURCE);
+    const r = result((inputUnits / 60) * perMinute, true);
+    return { cost: r.cost, pricing: { ...r.pricing, missing: false, source: GOOGLE_STT_PRICING_SOURCE } };
+  }
+  const entry = matchModel(GOOGLE_VERTEX_MODELS, model);
+  if (!entry) return missingGooglePrice(model, GOOGLE_PRICING_SOURCE);
+  const rates = at.getTime() < Date.UTC(2027, 0, 1) ? entry.until2026 : entry.from2027;
+  if (rates.input == null || rates.output == null) return missingGooglePrice(model, GOOGLE_PRICING_SOURCE);
+  const r = result((inputUnits / 1_000_000) * rates.input + (outputUnits / 1_000_000) * rates.output, entry.verified);
+  return { cost: r.cost, pricing: { ...r.pricing, missing: false, source: GOOGLE_PRICING_SOURCE } };
+}
+
 // ─── Recalcular un log existente ─────────────────────────────────────────────
 
 interface RepriceableLog {
@@ -233,6 +310,7 @@ interface RepriceableLog {
   input_units: number | null;
   output_units: number | null;
   metadata: object | null;
+  created_at?: Date | null;
 }
 
 /**
@@ -279,6 +357,14 @@ export function repriceUsageLog(log: RepriceableLog): PriceResult | null {
         num(meta.cpu_cores) || STAGE3D_RENDER_RESOURCES.cpuCores,
         num(meta.memory_gib) || STAGE3D_RENDER_RESOURCES.memoryGib,
       );
+    case 'google_vertex': {
+      const kind = meta.google_kind as GoogleUsageKind | undefined;
+      if (!model || !kind) return null;
+      const g = priceGoogleVertex(kind, model, log.input_units ?? 0, log.output_units ?? 0, log.created_at ?? new Date());
+      // Sin precio confirmado: se conserva el costo guardado (null)
+      if (g.cost == null) return null;
+      return { cost: g.cost, pricing: g.pricing };
+    }
     case 'internal':
       if (log.operation !== 'render') return null;
       return priceRender(log.input_units ?? 0);

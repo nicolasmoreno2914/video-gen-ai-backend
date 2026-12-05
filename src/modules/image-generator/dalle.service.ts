@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import OpenAI from 'openai';
 import * as fs from 'fs';
 import * as path from 'path';
+import * as childProcess from 'child_process';
 import pLimit from 'p-limit';
 import { AppConfig } from '../../config/configuration';
 import { GeneratedScript } from '../../common/types';
@@ -10,14 +11,33 @@ import { VideoJob } from '../database/entities/video-job.entity';
 import { VideoScene } from '../database/entities/video-scene.entity';
 import { VideosService } from '../videos/videos.service';
 import { imageUsageFromResponse, priceChat, priceImage } from '../costs/cost-config';
+import { GoogleProvidersConfig, ProviderChoice } from '../google/google-config';
+import { GoogleVertexClient, isNonRetryableGoogleError } from '../google/google-vertex.client';
+import { logGoogleUsage } from '../google/google-usage';
 
 // Modelos que la API ya no acepta para generar: se reemplazan por el default vigente
 const RETIRED_IMAGE_MODELS = new Set(['dall-e-2', 'dall-e-3', 'gpt-image-1']);
 const DEFAULT_IMAGE_MODEL = 'gpt-image-1-mini';
 const SUPPORTED_SIZES = new Set(['1024x1024', '1536x1024', '1024x1536']);
 
+// Regla extra para Nano Banana (D5): el texto lo pone el render, nunca la imagen
+const GOOGLE_NO_TEXT_RULE = 'Absolutely no text, letters, numbers, labels, captions or signage anywhere in the image.';
+const GOOGLE_ASPECT_RATIO = '16:9';
+
+/** Ancho y alto de un PNG (cabecera IHDR), o null si no es PNG. */
+export function pngSize(buf: Buffer): { width: number; height: number } | null {
+  if (buf.length < 24 || buf.readUInt32BE(0) !== 0x89504e47 || buf.toString('ascii', 12, 16) !== 'IHDR') return null;
+  return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
+}
+
 const NO_TEXT = 'Centered main subject with comfortable margins, nothing important cut off at the edges. ' +
   'No text, no labels, no letters, no numbers, no watermark.';
+
+const VISION_SYSTEM_PROMPT =
+  'Revisas imágenes para videos educativos. Evalúas SOLO si la imagen cumple los requisitos ' +
+  'indicados, con rigor técnico. La imagen NO debe tener texto ni etiquetas (los nombres van en la ' +
+  'diapositiva): no exijas rótulos; evalúa forma, posición y color, y marca como problema cualquier texto. ' +
+  'Responde JSON: {"ok": boolean, "problems": "qué está mal, en una frase, o vacío"}.';
 
 type ImageFamily = 'illustration' | 'realistic';
 
@@ -37,6 +57,10 @@ export class DalleService {
   private readonly quality: string;
   private readonly basePath: string;
   private readonly limit = pLimit(4);
+  /** VIDEOGEN_IMAGE_PROVIDER: openai (defecto, igual que hoy) o google (Nano Banana en Vertex). */
+  private readonly provider: ProviderChoice;
+  private readonly googleCfg: GoogleProvidersConfig | null;
+  private readonly google: GoogleVertexClient | null;
 
   constructor(
     private readonly configService: ConfigService<AppConfig>,
@@ -44,6 +68,9 @@ export class DalleService {
   ) {
     const cfg = this.configService.get<AppConfig['openai']>('openai')!;
     this.client = new OpenAI({ apiKey: cfg.apiKey });
+    this.googleCfg = this.configService.get<AppConfig['google']>('google') ?? null;
+    this.provider = this.googleCfg?.imageProvider ?? 'openai';
+    this.google = this.provider === 'google' ? new GoogleVertexClient(process.env) : null;
     this.model = this.currentModel(cfg.imageModel);
     this.modelPrecise = this.currentModel(cfg.imageModelPrecise);
     this.visionModel = cfg.visionModel;
@@ -96,7 +123,8 @@ export class DalleService {
   ): Promise<void> {
     const outputPath = path.join(imagesDir, `scene_${scene.scene_order}.png`);
     const precise = this.isPrecise(scene);
-    const model = precise ? this.modelPrecise : this.model;
+    // Con Google hay un solo modelo de imagen (Nano Banana 2.1) para escenas normales y de precisión alta
+    const model = this.provider === 'google' ? this.googleCfg!.imageModel : precise ? this.modelPrecise : this.model;
     const basePrompt = `${scene.image_prompt ?? ''} ${this.styleSuffix(job, scene)}`;
     const check = scene.image_check?.trim() || null;
 
@@ -146,7 +174,8 @@ export class DalleService {
       `Eye-catching cover image for an educational video about '${job.title}': one strong, ` +
       `clear central subject that represents the topic. ${this.styleSuffix(job, null)}`;
 
-    const b64 = await this.generate(job, this.modelPrecise, prompt, 'thumbnail_generation', null);
+    const thumbModel = this.provider === 'google' ? this.googleCfg!.imageModel : this.modelPrecise;
+    const b64 = await this.generate(job, thumbModel, prompt, 'thumbnail_generation', null);
     if (!b64) return null;
     fs.writeFileSync(outputPath, Buffer.from(b64, 'base64'));
     this.logger.log(`[DalleService] [${job.id}] Thumbnail generado: ${outputPath}`);
@@ -201,6 +230,7 @@ export class DalleService {
     operation: string,
     sceneOrder: number | null,
   ): Promise<string | null> {
+    if (this.provider === 'google') return this.generateGoogle(job, model, prompt, operation, sceneOrder);
     for (let attempt = 1; attempt <= 3; attempt++) {
       try {
         const response = await this.client.images.generate({
@@ -252,8 +282,124 @@ export class DalleService {
     return null;
   }
 
+  /**
+   * Imagen con Nano Banana (Vertex): 16:9, regla «sin texto», PNG en base64 (la misma salida que gpt-image).
+   * 429/5xx/red → 3 intentos como hoy (luego null: la escena sigue sin imagen). 400/403/config rota → lanza
+   * (falla visible; nunca se cambia a OpenAI en silencio).
+   */
+  private async generateGoogle(
+    job: VideoJob,
+    model: string,
+    prompt: string,
+    operation: string,
+    sceneOrder: number | null,
+  ): Promise<string | null> {
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      try {
+        const res = await this.google!.generateImage({
+          model,
+          prompt: `${prompt} ${GOOGLE_NO_TEXT_RULE}`,
+          aspectRatio: GOOGLE_ASPECT_RATIO,
+        });
+        // El uso se registra apenas Google cobra, aunque luego la conversión falle
+        await logGoogleUsage(this.videosService, {
+          jobId: job.id,
+          institutionId: job.institution_id,
+          operation,
+          kind: 'image',
+          model,
+          inputUnits: res.usage.inputTokens,
+          outputUnits: res.usage.outputImageTokens,
+          unitType: 'tokens',
+          metadata: {
+            image_count: 1,
+            aspect_ratio: GOOGLE_ASPECT_RATIO,
+            mime_type: res.mimeType,
+            ...(sceneOrder != null ? { scene_order: sceneOrder } : {}),
+          },
+        });
+        const png = res.mimeType === 'image/png' ? res.data : await this.toPng(res.data);
+        const size = pngSize(png);
+        if (!size) throw new Error('la imagen de Google no se pudo convertir a PNG');
+        if (Math.abs(size.width / size.height - 16 / 9) > 0.03) {
+          this.logger.warn(
+            `[DalleService] [${job.id}] ${operation}${sceneOrder != null ? ` escena ${sceneOrder}` : ''}: ` +
+            `imagen ${size.width}x${size.height}, no es 16:9`,
+          );
+        }
+        return png.toString('base64');
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (isNonRetryableGoogleError(err)) {
+          throw new Error(`Imágenes Google: ${operation}${sceneOrder != null ? ` escena ${sceneOrder}` : ''} (no reintentable): ${msg}`);
+        }
+        this.logger.warn(
+          `[DalleService] [${job.id}] ${operation}${sceneOrder != null ? ` escena ${sceneOrder}` : ''} intento ${attempt}/3: ${msg}`,
+        );
+        if (attempt < 3) await this.sleep(2000);
+      }
+    }
+    return null;
+  }
+
+  /** JPEG/WebP → PNG con el ffmpeg del servidor. */
+  private toPng(data: Buffer): Promise<Buffer> {
+    return new Promise((resolve, reject) => {
+      const proc = childProcess.execFile(
+        'ffmpeg',
+        ['-loglevel', 'error', '-i', 'pipe:0', '-f', 'image2pipe', '-vcodec', 'png', 'pipe:1'],
+        { encoding: 'buffer', maxBuffer: 64 * 1024 * 1024 },
+        (err, stdout) => (err ? reject(err) : resolve(stdout as unknown as Buffer)),
+      );
+      proc.stdin?.end(data);
+    });
+  }
+
+  /** Verificación por visión con Gemini (mismo criterio y misma salida que con OpenAI). */
+  private async verifyGoogle(job: VideoJob, b64: string, check: string, sceneOrder: number): Promise<VisionVerdict> {
+    const model = this.googleCfg!.textModel;
+    try {
+      const res = await this.google!.generateText({
+        model,
+        temperature: 0,
+        json: true,
+        messages: [
+          { role: 'system', content: VISION_SYSTEM_PROMPT },
+          {
+            role: 'user',
+            content: [
+              { type: 'text', text: `Requisitos que deben verse correctos: ${check}` },
+              { type: 'image_url', image_url: { url: `data:image/png;base64,${b64}` } },
+            ],
+          },
+        ],
+      });
+      await logGoogleUsage(this.videosService, {
+        jobId: job.id,
+        institutionId: job.institution_id,
+        operation: 'image_verification',
+        kind: 'text',
+        model,
+        inputUnits: res.usage.inputTokens,
+        outputUnits: res.usage.outputTokens,
+        unitType: 'tokens',
+        metadata: { scene_order: sceneOrder },
+      });
+      const parsed = JSON.parse(res.text) as Partial<VisionVerdict>;
+      return { ok: parsed.ok !== false, problems: String(parsed.problems ?? '') };
+    } catch (err: unknown) {
+      if (isNonRetryableGoogleError(err)) {
+        throw new Error(`Verificación Google escena ${sceneOrder} (no reintentable): ${err instanceof Error ? err.message : String(err)}`);
+      }
+      const msg = err instanceof Error ? err.message : String(err);
+      this.logger.warn(`[DalleService] [${job.id}] Verificación de escena ${sceneOrder} no disponible: ${msg}`);
+      return { ok: true, problems: '' };
+    }
+  }
+
   /** Revisa con un modelo de visión que la imagen cumpla image_check. Si la revisión falla, se acepta la imagen. */
   private async verify(job: VideoJob, b64: string, check: string, sceneOrder: number): Promise<VisionVerdict> {
+    if (this.provider === 'google') return this.verifyGoogle(job, b64, check, sceneOrder);
     try {
       const response = await this.client.chat.completions.create({
         model: this.visionModel,
@@ -262,11 +408,7 @@ export class DalleService {
         messages: [
           {
             role: 'system',
-            content:
-              'Revisas imágenes para videos educativos. Evalúas SOLO si la imagen cumple los requisitos ' +
-              'indicados, con rigor técnico. La imagen NO debe tener texto ni etiquetas (los nombres van en la ' +
-              'diapositiva): no exijas rótulos; evalúa forma, posición y color, y marca como problema cualquier texto. ' +
-              'Responde JSON: {"ok": boolean, "problems": "qué está mal, en una frase, o vacío"}.',
+            content: VISION_SYSTEM_PROMPT,
           },
           {
             role: 'user',

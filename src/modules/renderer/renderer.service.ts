@@ -56,6 +56,8 @@ export class RendererService {
   private readonly sttModel = 'whisper-1';
   private readonly subtitlesMode: 'burned' | 'sidecar';
   private readonly preset: string;
+  /** Con VIDEOGEN_STT_PROVIDER=google no se transcribe con Whisper (nunca se cae a OpenAI en silencio). */
+  private readonly whisperFallback: boolean;
 
   constructor(private readonly configService: ConfigService<AppConfig>) {
     const storage = this.configService.get<AppConfig['storage']>('storage')!;
@@ -66,6 +68,7 @@ export class RendererService {
     this.subtitlesMode = video.subtitlesMode ?? 'burned';
     this.preset = video.renderPreset || 'ultrafast';
     this.openai = new OpenAI({ apiKey: openaiCfg.apiKey });
+    this.whisperFallback = (this.configService.get<AppConfig['google']>('google')?.sttProvider ?? 'openai') !== 'google';
   }
 
   async render(job: VideoJob, scenes: VideoScene[]): Promise<RenderResult> {
@@ -452,6 +455,9 @@ export class RendererService {
       }));
     } else if (scene.word_timings?.length) {
       entries = this.groupSttWordsIntoSrt(scene.word_timings.map(w => ({ ...w, type: 'word' as const })));
+    } else if (!this.whisperFallback) {
+      this.logger.warn(`[RendererService] Escena ${scene.scene_order} sin tiempos de Google STT: subtítulos por reparto uniforme`);
+      entries = this.buildFallbackSrt(scene);
     } else if (scene.audio_url && fs.existsSync(scene.audio_url)) {
       this.logger.log(`[RendererService] Transcribiendo escena ${scene.scene_order} con Whisper`);
       const stt = await this.sttLimit(() => this.transcribeAudio(scene.audio_url!));
