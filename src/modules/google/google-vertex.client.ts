@@ -144,7 +144,11 @@ export function decodeGeminiAudio(mime: string, b: Buffer): { pcm: Buffer; sampl
       if (id === 'fmt ' && end - start >= 16) {
         fmt = { format: b.readUInt16LE(start), channels: b.readUInt16LE(start + 2), rate: b.readUInt32LE(start + 4), bits: b.readUInt16LE(start + 14) };
       } else if (id === 'data') {
-        data = b.subarray(start, end);
+        // 0 / 0xFFFFFFFF = tamaño desconocido (WAV en streaming) → hasta el final; uno mayor que lo recibido = truncado.
+        const open = size === 0 || size === 0xffffffff;
+        if (!open && start + size > b.length) throw bad(`WAV truncado (${b.length - start} de ${size} bytes)`);
+        data = b.subarray(start, open ? b.length : end);
+        if (data.length % 2 !== 0) throw bad('WAV con un número impar de bytes de audio');
         break;
       }
       off = start + size + (size % 2);

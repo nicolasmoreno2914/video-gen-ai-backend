@@ -590,6 +590,18 @@ async function main() {
     fake.audioReply = () => ({ mimeType: 'audio/wav', data: wavOf(PCM, 24000, 2) });
     const vSt = await rejects(() => svc.regenerateScenesAudio(JOB, [scene(42, { narration: 'Otra.' })]));
     check('voz: WAV estéreo → error visible no reintentable (una sola petición)', vSt && /formato inesperado/.test(vSt.message) && googleReqs().length === 1, String(vSt));
+    fake.reset();
+    fake.audioReply = () => ({ mimeType: 'audio/wav', data: wavOf(PCM, 24000).subarray(0, 44 + 6) });
+    const vTr = await rejects(() => svc.regenerateScenesAudio(JOB, [scene(43, { narration: 'Otra.' })]));
+    check('voz: WAV truncado → error visible no reintentable', vTr && /truncado/.test(vTr.message) && googleReqs().length === 1, String(vTr));
+    fake.reset();
+    videos.updates.length = 0;
+    const wOpen = wavOf(PCM, 24000); wOpen.writeUInt32LE(0, 40);
+    fake.audioReply = () => ({ mimeType: 'audio/wav', data: wOpen });
+    await svc.regenerateScenesAudio(JOB, [scene(44, { narration: 'Otra.' })]);
+    const uo = videos.updates.find((u) => u.id === 'scene-44');
+    const zo = uo && zcr(uo.audio_url);
+    check('voz: WAV con data de tamaño 0 (streaming) = hasta el final', zo && zo > 380 && zo < 520, zo);
 
     // Audio siempre demasiado rápido para el texto (30 palabras en 6 s = 5 pal/s, sobre el mínimo de audio vacío
     // 4,5 s): 3 intentos del fragmento y en el último se acepta con advertencia; los 3 cobros quedan registrados
