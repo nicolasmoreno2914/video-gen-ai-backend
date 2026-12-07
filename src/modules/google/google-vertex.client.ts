@@ -129,6 +129,36 @@ function dataUrlToInline(url: string): { mimeType: string; data: string } {
   return { mimeType: m[1], data: m[2] };
 }
 
+/** PCM 16 bits mono de una parte de audio de Gemini TTS (L16 crudo o WAV completo). Lanza GoogleApiError no reintentable. */
+export function decodeGeminiAudio(mime: string, b: Buffer): { pcm: Buffer; sampleRate: number; bigEndian: boolean } {
+  const bad = (why: string) => new GoogleApiError(`Gemini TTS devolvió un formato inesperado (${why})`, false);
+  if (b.length >= 12 && b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WAVE') {
+    let off = 12;
+    let fmt: { format: number; channels: number; rate: number; bits: number } | null = null;
+    let data: Buffer | null = null;
+    while (off + 8 <= b.length) {
+      const id = b.toString('latin1', off, off + 4);
+      const size = b.readUInt32LE(off + 4);
+      const start = off + 8;
+      const end = Math.min(b.length, start + size);
+      if (id === 'fmt ' && end - start >= 16) {
+        fmt = { format: b.readUInt16LE(start), channels: b.readUInt16LE(start + 2), rate: b.readUInt32LE(start + 4), bits: b.readUInt16LE(start + 14) };
+      } else if (id === 'data') {
+        data = b.subarray(start, end);
+        break;
+      }
+      off = start + size + (size % 2);
+    }
+    if (!fmt || !data) throw bad(`${mime || 'WAV'} sin fmt/data`);
+    if (fmt.format !== 1 || fmt.bits !== 16 || fmt.channels !== 1) throw bad(`WAV formato ${fmt.format}, ${fmt.bits} bits, ${fmt.channels} canales`);
+    if (!(fmt.rate >= 8000 && fmt.rate <= 96000)) throw bad(`WAV a ${fmt.rate} Hz`);
+    return { pcm: data, sampleRate: fmt.rate, bigEndian: false };
+  }
+  if (!/l16|pcm/i.test(mime)) throw bad(mime);
+  // Docs de Gemini TTS: PCM 16 bits little-endian. Si algún día el mimeType declara big-endian, se respeta.
+  return { pcm: b, sampleRate: Number(/rate=(\d+)/i.exec(mime)?.[1] ?? 24000), bigEndian: /endian(ness)?=big|big-endian/i.test(mime) };
+}
+
 export class GoogleVertexClient {
   constructor(private readonly env: Env = process.env) {}
 
@@ -262,13 +292,16 @@ export class GoogleVertexClient {
     if (!audioParts.length) {
       throw new GoogleApiError(`Gemini TTS no devolvió audio (finishReason=${res.candidates?.[0]?.finishReason ?? 'ninguno'})`, true);
     }
-    const mime = audioParts[0].inlineData!.mimeType ?? '';
-    if (!/l16|pcm/i.test(mime)) throw new GoogleApiError(`Gemini TTS devolvió un formato inesperado (${mime})`, false);
-    const rate = Number(/rate=(\d+)/i.exec(mime)?.[1] ?? 24000);
-    // Docs de Gemini TTS: PCM 16 bits little-endian (los ejemplos oficiales lo escriben tal cual en un WAV / s16le).
-    // Si algún día el mimeType declara big-endian, se respeta.
-    const bigEndian = /endian(ness)?=big|big-endian/i.test(mime);
-    const pcm = Buffer.concat(audioParts.map((p) => Buffer.from(p.inlineData!.data!, 'base64')));
+    // Vertex entrega PCM crudo (audio/L16;…;rate=24000) o un WAV COMPLETO (audio/wav: gemini-3.8-flash-lite-tts,
+    // verificado contra Vertex real el 2026-12-06). El WAV se decodifica (cabecera fuera, tasa de la cabecera); un WAV que
+    // no sea PCM 16 bits mono, o partes con tasas/orden distintos, es un error visible no reintentable.
+    const decoded = audioParts.map((p) => decodeGeminiAudio(p.inlineData!.mimeType ?? '', Buffer.from(p.inlineData!.data!, 'base64')));
+    const rate = decoded[0].sampleRate;
+    const bigEndian = decoded[0].bigEndian;
+    if (decoded.some((d) => d.sampleRate !== rate || d.bigEndian !== bigEndian)) {
+      throw new GoogleApiError('Gemini TTS devolvió partes de audio con formatos distintos', false);
+    }
+    const pcm = Buffer.concat(decoded.map((d) => d.pcm));
     if (pcm.length < 2) throw new GoogleApiError('Gemini TTS devolvió audio vacío', true);
     return { pcm, sampleRate: rate, bigEndian, finishReason, usage: ttsUsage, model: res.modelVersion || opts.model };
   }

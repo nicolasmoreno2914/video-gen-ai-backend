@@ -563,6 +563,34 @@ async function main() {
     const zbe = ube && zcr(ube.audio_url);
     check('voz: mimeType big-endian respetado (≈ 440 cruces/s)', zbe && zbe > 380 && zbe < 520, zbe);
 
+    // 2026-12-06 (Vertex real): gemini-3.8-flash-lite-tts devuelve audio/wav → se quita la cabecera y la tasa sale del WAV
+    const wavOf = (pcm, rate, channels = 1, bits = 16) => {
+      const h = Buffer.alloc(44);
+      h.write('RIFF', 0, 'latin1'); h.writeUInt32LE(36 + pcm.length, 4); h.write('WAVE', 8, 'latin1'); h.write('fmt ', 12, 'latin1');
+      h.writeUInt32LE(16, 16); h.writeUInt16LE(1, 20); h.writeUInt16LE(channels, 22); h.writeUInt32LE(rate, 24);
+      h.writeUInt32LE(rate * channels * bits / 8, 28); h.writeUInt16LE(channels * bits / 8, 32); h.writeUInt16LE(bits, 34);
+      h.write('data', 36, 'latin1'); h.writeUInt32LE(pcm.length, 40);
+      return Buffer.concat([h, pcm]);
+    };
+    fake.reset();
+    videos.updates.length = 0;
+    fake.audioReply = () => ({ mimeType: 'audio/wav', data: wavOf(PCM, 24000) });
+    await svc.regenerateScenesAudio(JOB, [scene(40, { narration: 'Otra.' })]);
+    const uw = videos.updates.find((u) => u.id === 'scene-40');
+    const zw = uw && zcr(uw.audio_url);
+    check('voz: audio/wav (lite) se decodifica — cabecera fuera, ≈ 440 cruces/s', zw && zw > 380 && zw < 520, zw);
+    fake.reset();
+    videos.updates.length = 0;
+    fake.audioReply = () => ({ mimeType: 'audio/wav', data: wavOf(PCM, 12000) });
+    await svc.regenerateScenesAudio(JOB, [scene(41, { narration: 'Otra.' })]);
+    const uw2 = videos.updates.find((u) => u.id === 'scene-41');
+    const zw2 = uw2 && zcr(uw2.audio_url);
+    check('voz: la tasa sale de la cabecera WAV (12 kHz → ≈ 220 cruces/s)', zw2 && zw2 > 180 && zw2 < 260, zw2);
+    fake.reset();
+    fake.audioReply = () => ({ mimeType: 'audio/wav', data: wavOf(PCM, 24000, 2) });
+    const vSt = await rejects(() => svc.regenerateScenesAudio(JOB, [scene(42, { narration: 'Otra.' })]));
+    check('voz: WAV estéreo → error visible no reintentable (una sola petición)', vSt && /formato inesperado/.test(vSt.message) && googleReqs().length === 1, String(vSt));
+
     // Audio siempre demasiado rápido para el texto (30 palabras en 6 s = 5 pal/s, sobre el mínimo de audio vacío
     // 4,5 s): 3 intentos del fragmento y en el último se acepta con advertencia; los 3 cobros quedan registrados
     fake.reset();
