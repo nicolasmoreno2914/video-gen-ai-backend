@@ -531,7 +531,8 @@ async function main() {
     check('voz: [PAUSA] = silencio real (≈ 1,5 + 5 + 1,5 s)', u2 && approx(u2.duration_seconds, 2 * PCM_SECONDS + 5, 0.5), u2 && u2.duration_seconds);
     const ttsLogs = videos.logs.filter((l) => l.metadata.google_kind === 'tts');
     check('voz: uso registrado (google_vertex/tts, tokens de audio)', ttsLogs.length === 3 && ttsLogs.every((l) => l.operation === 'tts' && l.outputUnits === 900));
-    check('voz: costo null + pricing.missing (unidad «count» no confirmada)', ttsLogs.every((l) => l.estimatedCost == null && l.metadata.pricing.missing === true));
+    check('voz: costo = tokens × tarifa (0,50 texto / 6,00 audio por 1M)', ttsLogs.every((l) => l.estimatedCost > 0 &&
+      approx(l.estimatedCost, (l.inputUnits * 0.5 + l.outputUnits * 6) / 1e6, 1e-9) && l.metadata.pricing.missing === false), ttsLogs.map((l) => l.estimatedCost));
     // Orden de bytes: la senoide de 220 Hz decodificada bien cruza cero ≈ 440 veces/s; con los bytes al revés es ruido
     const zcr = (file) => {
       const raw = execFileSync('ffmpeg', ['-loglevel', 'error', '-i', file, '-f', 's16le', '-ac', '1', '-ar', '24000', 'pipe:1'], { maxBuffer: 64 << 20 });
@@ -734,8 +735,8 @@ async function main() {
     check('stt: palabras ordenadas con start/end en segundos', wt && wt.length === 2 && wt[0].text === 'Hola' && wt[0].start === 0.1 &&
       wt[0].end === 0.5 && wt[1].start === 0.6 && wt.every((w, i) => w.start <= w.end && (i === 0 || wt[i - 1].start <= w.start)), wt);
     const sttLog = videos.logs.find((l) => l.metadata.google_kind === 'stt');
-    check('stt: uso registrado en segundos, costo null (precio no confirmado)',
-      sttLog && sttLog.unitType === 'seconds' && sttLog.inputUnits === 2 && sttLog.estimatedCost == null && sttLog.metadata.pricing.missing === true, sttLog);
+    check('stt: uso registrado en segundos, costo USD 0,016/min',
+      sttLog && sttLog.unitType === 'seconds' && sttLog.inputUnits === 2 && approx(sttLog.estimatedCost, (2 / 60) * 0.016, 1e-6) && sttLog.metadata.pricing.missing === false, sttLog);
 
     // Escena de > 60 s con duration_seconds null: se parte en ventanas ≤ 55 s cortando en el silencio
     fake.reset();
@@ -893,6 +894,9 @@ async function main() {
   const jan = new Date(Date.UTC(2027, 0, 2));
   check('costos: Gemini 3.8 Flash introductorio (dic-2026)', approx(priceGoogleVertex('text', 'gemini-3.8-flash', 1e6, 1e6, dec).cost, 4.5, 1e-9));
   check('costos: Gemini 3.8 Flash desde 2027-01-01', approx(priceGoogleVertex('text', 'gemini-3.8-flash', 1e6, 1e6, jan).cost, 9, 1e-9));
+  check('costos: voz lite introductoria (dic-2026)', approx(priceGoogleVertex('tts', 'gemini-3.8-flash-lite-tts', 1e6, 1e6, dec).cost, 6.5, 1e-9));
+  check('costos: voz lite desde 2027-01-01', approx(priceGoogleVertex('tts', 'gemini-3.8-flash-lite-tts', 1e6, 1e6, jan).cost, 13, 1e-9));
+  check('costos: STT long 60 s = USD 0,016', approx(priceGoogleVertex('stt', 'long', 60, 0, dec).cost, 0.016, 1e-6));
   check('costos: modelo desconocido → null (nunca inventado)', priceGoogleVertex('text', 'gemini-9-ultra', 1e6, 0, dec).cost === null);
   const rep = repriceUsageLog({ provider: 'google_vertex', operation: 'image_generation', model_name: 'gemini-nano-banana-2.1', input_units: 120,
     output_units: 1120, metadata: { google_kind: 'image' }, created_at: dec });

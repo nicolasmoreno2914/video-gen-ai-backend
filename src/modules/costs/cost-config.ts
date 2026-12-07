@@ -7,7 +7,7 @@
 // contratado; confirmarlo contra la factura del proveedor en la conciliación mensual.
 
 // 2026-12-05: se agregó la tabla de Google Vertex (proveedor google_vertex)
-export const PRICING_VERSION = '2026-12-05';
+export const PRICING_VERSION = '2026-12-07';
 
 export interface PriceResult {
   cost: number;
@@ -248,17 +248,16 @@ const GOOGLE_VERTEX_MODELS: Record<
   'gemini-3.8-flash': { kind: 'text', until2026: { input: 0.75, output: 3.75 }, from2027: { input: 1.5, output: 7.5 }, verified: true },
   // Gemini Nano Banana 2.1: entrada $1.50 / 1M; salida de imagen $30 / 1M tokens de imagen (~1120 tokens ≈ $0.034 a 1K)
   'gemini-nano-banana-2.1': { kind: 'image', until2026: { input: 1.5, output: 30 }, from2027: { input: 1.5, output: 30 }, verified: true },
-  // Gemini 3.8 Flash-Lite TTS (Preview): la tabla publica texto $0.50 / audio $6.00 «/ 1,000,000 count» (desde 2027:
-  // $1.00 / $12.00) SIN decir si «count» son tokens o caracteres. Unidad no confirmada → null + advertencia (brief:
-  // nunca un número dudoso). El uso (tokens de usageMetadata + caracteres en metadata) queda guardado para re-tarifar
-  // con POST /api/costs/videos/:id/rebuild?reprice=true cuando se confirme la unidad.
-  'gemini-3.8-flash-lite-tts': { kind: 'tts', until2026: { input: null, output: null }, from2027: { input: null, output: null }, verified: false },
+  // Gemini 3.8 Flash-Lite TTS (Preview): texto $0.50 / audio $6.00 por 1M tokens (25 tokens de audio por segundo)
+  // → $1.00 / $12.00 desde 2027-01-01. Misma unidad y precio que el catálogo de Cursia (pricing_catalog,
+  // google-gemini-tts-2026-11 / -2027-01, aplicado en producción 2026-12-07). Preview → verified: false.
+  'gemini-3.8-flash-lite-tts': { kind: 'tts', until2026: { input: 0.5, output: 6 }, from2027: { input: 1, output: 12 }, verified: false },
 };
 
-// Speech-to-Text v2 (`long`, por segundo de audio): la página https://cloud.google.com/speech-to-text/pricing no se
-// pudo leer completa el 2026-12-05 → sin precio confirmado (null).
+// Speech-to-Text v2, «Standard recognition models» (incluye `long`): USD 0,016 por minuto en el primer tramo
+// (0–500.000 min/mes), cobrado por segundo. Fuente: https://cloud.google.com/speech-to-text/pricing (2026-12-07).
 const GOOGLE_STT_USD_PER_MINUTE: Record<string, number | null> = {
-  long: null,
+  long: 0.016,
 };
 
 export interface GooglePriceResult {
